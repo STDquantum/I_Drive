@@ -146,9 +146,9 @@ const PlaybackStreetMap = ({
       : undefined;
   const played: FeatureCollection<LineString | Point> = {
     type: 'FeatureCollection',
-    features: frames.flatMap(({ track, route, frame }) => {
+    features: frames.flatMap(({ track, route, frame, current }) => {
       const id = track.activity.run_id;
-      const properties = { color: track.color, focus: id === focusId };
+      const properties = { color: track.color };
       const visible =
         frame.completeVertices >= route.coordinates.length
           ? route.coordinates
@@ -167,12 +167,19 @@ const PlaybackStreetMap = ({
               },
             ]
           : []),
-        {
-          type: 'Feature',
-          id: 'dot-' + id,
-          properties,
-          geometry: { type: 'Point', coordinates: frame.coordinate },
-        },
+        ...(current
+          ? [
+              {
+                type: 'Feature' as const,
+                id: 'dot-' + id,
+                properties,
+                geometry: {
+                  type: 'Point' as const,
+                  coordinates: frame.coordinate,
+                },
+              },
+            ]
+          : []),
       ];
     }),
   };
@@ -228,7 +235,6 @@ const PlaybackStreetMap = ({
           id="playback-progress-dot"
           type="circle"
           filter={['==', '$type', 'Point']}
-          layout={{ 'circle-sort-key': ['case', ['get', 'focus'], 1, 0] }}
           paint={{
             'circle-radius': 6,
             'circle-color': ['get', 'color'],

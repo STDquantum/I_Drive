@@ -33,6 +33,7 @@ export type ActivePlaybackFrame = {
   track: PlaybackTrack;
   route: PlaybackRoute;
   frame: ReturnType<typeof playbackFrame>;
+  current: boolean;
 };
 
 const formatElapsed = (milliseconds: number) => {
@@ -72,33 +73,39 @@ const RoutePlayer = ({
     Math.max(1, Number(fixedSeconds) || DEFAULT_SECONDS) * 1000;
   const timedTracks = useMemo(
     () =>
-      playing.map(({ track, route }) => {
-        const rawTimes = profiles.get(track.activity.run_id);
-        const times = track.clip
-          ? rawTimes?.slice(track.clip.first, track.clip.last + 1)
-          : rawTimes;
-        const timeline = times ? buildPlaybackTimeline(route, times) : null;
-        const movingSeconds =
-          convertMovingTime2Sec(track.activity.moving_time) *
-          (track.clip?.fraction ?? 1);
-        const estimatedDuration =
-          Number.isFinite(movingSeconds) && movingSeconds > 0
-            ? Math.max(1000, movingSeconds * 1000)
-            : DEFAULT_SECONDS * 1000;
-        return {
-          track,
-          route,
-          timeline,
-          originalDuration: timeline?.duration ?? estimatedDuration,
-        };
-      }),
+      playing
+        .map(({ track, route }) => {
+          const rawTimes = profiles.get(track.activity.run_id);
+          const times = track.clip
+            ? rawTimes?.slice(track.clip.first, track.clip.last + 1)
+            : rawTimes;
+          const timeline = times ? buildPlaybackTimeline(route, times) : null;
+          const movingSeconds =
+            convertMovingTime2Sec(track.activity.moving_time) *
+            (track.clip?.fraction ?? 1);
+          const estimatedDuration =
+            Number.isFinite(movingSeconds) && movingSeconds > 0
+              ? Math.max(1000, movingSeconds * 1000)
+              : DEFAULT_SECONDS * 1000;
+          return {
+            track,
+            route,
+            timeline,
+            originalDuration: timeline?.duration ?? estimatedDuration,
+          };
+        })
+        .sort(({ track: { activity: a } }, { track: { activity: b } }) =>
+          (a.start_date || a.start_date_local).localeCompare(
+            b.start_date || b.start_date_local
+          )
+        ),
     [playing, profiles]
   );
   const { tracks, duration } = useMemo(() => {
     if (!timedTracks.length) return { tracks: [], duration: 0 };
 
-    const longest = timedTracks.reduce(
-      (max, { originalDuration }) => Math.max(max, originalDuration),
+    const originalTotal = timedTracks.reduce(
+      (total, { originalDuration }) => total + originalDuration,
       0
     );
     const proportionalDuration =
@@ -106,16 +113,24 @@ const RoutePlayer = ({
         MAX_PROPORTIONAL_SECONDS,
         DEFAULT_SECONDS + (timedTracks.length - 1) * EXTRA_SECONDS_PER_TRACK
       ) * 1000;
-    const duration = mode === 'fixed' ? fixedDuration : proportionalDuration;
+    const duration =
+      mode === 'fixed'
+        ? fixedDuration * timedTracks.length
+        : proportionalDuration;
+    let originalEnd = 0;
+    let start = 0;
     return {
       duration,
-      tracks: timedTracks.map((entry) => ({
-        ...entry,
-        duration:
+      tracks: timedTracks.map((entry, index) => {
+        originalEnd += entry.originalDuration;
+        const end =
           mode === 'fixed'
-            ? duration
-            : (entry.originalDuration / longest) * duration,
-      })),
+            ? fixedDuration * (index + 1)
+            : (originalEnd / originalTotal) * duration;
+        const scheduled = { ...entry, start, end, duration: end - start };
+        start = end;
+        return scheduled;
+      }),
     };
   }, [fixedDuration, mode, timedTracks]);
   const estimatedPlaybackSeconds = (duration / speed / 1000).toLocaleString(
@@ -163,23 +178,30 @@ const RoutePlayer = ({
       </p>
     );
 
-  const playingTracks = playing.map(({ track }) => track);
-  const viewMode = view === 'follow' && !playingTracks.length ? 'single' : view;
-  const focusOptions = viewMode === 'follow' ? playingTracks : shown;
+  const activeTrack = tracks.find(({ end }) => elapsed < end) ?? tracks.at(-1);
+  const viewMode = view === 'follow' && !activeTrack ? 'single' : view;
   const focus =
-    focusOptions.find(({ activity }) => activity.run_id === focusId) ??
-    playingTracks[0] ??
+    (viewMode === 'single'
+      ? shown.find(({ activity }) => activity.run_id === focusId)
+      : undefined) ??
+    activeTrack?.track ??
     shown[0];
-  const frames = tracks.map(
-    ({ track, route, timeline, duration: trackDuration }) => ({
+  const frames = tracks
+    .filter(({ start }) => start <= elapsed)
+    .map(({ track, route, timeline, start, duration: trackDuration }) => ({
       track,
       route,
+      current: track === activeTrack?.track,
       frame: playbackFrame(
         route,
-        distanceAtPlaybackElapsed(route, timeline, elapsed, trackDuration)
+        distanceAtPlaybackElapsed(
+          route,
+          timeline,
+          elapsed - start,
+          trackDuration
+        )
       ),
-    })
-  );
+    }));
   const percent = duration
     ? Math.min(100, Math.floor((elapsed / duration) * 100))
     : 0;
@@ -202,12 +224,12 @@ const RoutePlayer = ({
           >
             <option value="all">所有显示轨迹</option>
             <option value="single">单条轨迹全览</option>
-            <option value="follow" disabled={!playingTracks.length}>
+            <option value="follow" disabled={!activeTrack}>
               跟随当前位置
             </option>
           </select>
         </label>
-        {viewMode !== 'all' && focusOptions.length > 1 && (
+        {viewMode === 'single' && shown.length > 1 && (
           <label className="flex min-w-0 flex-col gap-1 text-sm text-neutral-300">
             视角轨迹
             <select
@@ -215,7 +237,7 @@ const RoutePlayer = ({
               value={activeLink}
               onChange={(event) => setFocusId(Number(event.target.value))}
             >
-              {focusOptions.map(({ activity, title }) => (
+              {shown.map(({ activity, title }) => (
                 <option key={activity.run_id} value={activity.run_id}>
                   {title} ·{' '}
                   {activity.start_date_local.slice(0, 16).replace('T', ' ')}
@@ -251,7 +273,7 @@ const RoutePlayer = ({
             </span>
             视角轨迹终点
           </span>
-          {!!playing.length && <span>圆点为各条轨迹的当前位置</span>}
+          {!!playing.length && <span>圆点为当前轨迹的位置</span>}
         </div>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -326,7 +348,7 @@ const RoutePlayer = ({
       </div>
       {!!duration && (
         <p className="text-sm text-neutral-400">
-          {tracks.length} 条轨迹一起出发 · 当前倍率预计用时{' '}
+          {tracks.length} 条轨迹按记录时间依次播放 · 当前倍率预计用时{' '}
           <span className="tabular-nums text-neutral-200">
             {estimatedPlaybackSeconds} 秒
           </span>
@@ -339,7 +361,7 @@ const RoutePlayer = ({
       )}
       {!selection.size && (
         <p className="text-sm text-neutral-400">
-          在「播放」列勾选要一起回放的轨迹。
+          在「播放」列勾选要按顺序回放的轨迹。
         </p>
       )}
       {selection.size > tracks.length && (
@@ -378,9 +400,10 @@ const RoutePlayer = ({
           className="max-h-36 divide-y divide-neutral-800 overflow-y-auto text-sm text-neutral-300"
           aria-label="逐条回放进度"
         >
-          {tracks.map(({ track, timeline, duration: trackDuration }) => (
+          {tracks.map(({ track, timeline, start, duration: trackDuration }) => (
             <li
               key={track.activity.run_id}
+              aria-current={track === activeTrack?.track ? 'step' : undefined}
               className="flex flex-wrap items-center justify-between gap-x-3 py-1.5"
             >
               <span>
@@ -393,10 +416,15 @@ const RoutePlayer = ({
                     .slice(0, 16)
                     .replace('T', ' ')}
                 </span>
+                {track === activeTrack?.track && (
+                  <span className="ml-2 text-xs text-lime-200">当前</span>
+                )}
               </span>
               <span className="tabular-nums">
-                {formatElapsed(Math.min(elapsed, trackDuration))} /{' '}
-                {formatElapsed(trackDuration)}
+                {formatElapsed(
+                  Math.max(0, Math.min(elapsed - start, trackDuration))
+                )}{' '}
+                / {formatElapsed(trackDuration)}
                 {!timeline && (
                   <span className="ml-2 text-xs text-neutral-400">
                     {mode === 'proportional' ? '原始时长为估算' : '按距离匀速'}
