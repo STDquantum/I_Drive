@@ -1,14 +1,34 @@
 import { pathForRun, type Activity, type Coordinate } from './utils';
+import boundaries from '@/static/campus-boundaries.json';
 
 export const CAMPUSES = {
-  yuquan: { label: '玉泉', center: [120.11804, 30.26653] as Coordinate },
-  zijingang: { label: '紫金港', center: [120.08128, 30.307] as Coordinate },
+  yuquan: {
+    label: '玉泉',
+    center: [120.11804, 30.26653] as Coordinate,
+    boundary: boundaries.yuquan.ring as Coordinate[],
+  },
+  zijingang: {
+    label: '紫金港',
+    center: [120.08128, 30.307] as Coordinate,
+    boundary: boundaries.zijingang.ring as Coordinate[],
+  },
 };
 
-export const DEFAULT_CAMPUS_RADIUS = 500;
-export const CAMPUS_RADIUS_OPTIONS: readonly number[] = [
-  350, 500, 650, 1000, 1500,
-];
+export const DEFAULT_CAMPUS_BUFFER = 100;
+export const CAMPUS_BUFFER_OPTIONS: readonly number[] = [0, 50, 100, 200];
+const LEGACY_CAMPUS_RADII = [350, 500, 650, 1000, 1500];
+type CampusScope = { boundaryBuffer: number } | { legacyRadius: number };
+
+export const campusScopeFromQuery = (
+  buffer: string | null,
+  radius: string | null
+): CampusScope => {
+  if (buffer !== null && CAMPUS_BUFFER_OPTIONS.includes(Number(buffer)))
+    return { boundaryBuffer: Number(buffer) };
+  if (radius !== null && LEGACY_CAMPUS_RADII.includes(Number(radius)))
+    return { legacyRadius: Number(radius) };
+  return { boundaryBuffer: DEFAULT_CAMPUS_BUFFER };
+};
 
 export type CampusDirection = 'north' | 'south';
 export type CampusTrip = {
@@ -29,6 +49,61 @@ const MAX_DETAIL_GAP = 500;
 const MAX_CANDIDATE_GAP = 3500;
 const MAX_TRIP_DISTANCE = 18_000;
 const MIN_POINT_SPACING = 15;
+
+const toMeters = ([lon, lat]: Coordinate) =>
+  [(lon - 120.1) * LONGITUDE_METERS, (lat - 30.29) * LATITUDE_METERS] as const;
+
+const campusAreas = (Object.keys(CAMPUSES) as (keyof typeof CAMPUSES)[]).map(
+  (name) => {
+    const ring = CAMPUSES[name].boundary.map(toMeters);
+    const xs = ring.map(([x]) => x);
+    const ys = ring.map(([, y]) => y);
+    return {
+      name,
+      ring,
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  }
+);
+
+const withinBoundary = (
+  x: number,
+  y: number,
+  area: (typeof campusAreas)[number],
+  buffer: number
+) => {
+  if (
+    x < area.minX - buffer ||
+    x > area.maxX + buffer ||
+    y < area.minY - buffer ||
+    y > area.maxY + buffer
+  )
+    return false;
+
+  let inside = false;
+  for (let i = 1; i < area.ring.length; i++) {
+    const [x1, y1] = area.ring[i - 1];
+    const [x2, y2] = area.ring[i];
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const length = dx * dx + dy * dy;
+    if (length === 0) continue;
+
+    if (y1 > y !== y2 > y && x < x1 + ((y - y1) * dx) / dy) inside = !inside;
+    const fraction = Math.max(
+      0,
+      Math.min(1, ((x - x1) * dx + (y - y1) * dy) / length)
+    );
+    const offsetX = x - x1 - fraction * dx;
+    const offsetY = y - y1 - fraction * dy;
+    if (offsetX * offsetX + offsetY * offsetY <= buffer * buffer + 1e-8)
+      return true;
+  }
+  return inside;
+};
 
 export const campusDistance = (a: Coordinate, b: Coordinate) =>
   Math.hypot((a[0] - b[0]) * LONGITUDE_METERS, (a[1] - b[1]) * LATITUDE_METERS);
@@ -98,22 +173,29 @@ const findCrossing = (
   return null;
 };
 
-const campusAt = (point: Coordinate, radius: number) => {
+export const campusAt = (point: Coordinate, scope: CampusScope) => {
+  if ('boundaryBuffer' in scope) {
+    const [x, y] = toMeters(point);
+    return campusAreas.find((area) =>
+      withinBoundary(x, y, area, scope.boundaryBuffer)
+    )?.name;
+  }
+
   const south = campusDistance(point, CAMPUSES.yuquan.center);
   const north = campusDistance(point, CAMPUSES.zijingang.center);
-  if (Math.min(south, north) > radius) return undefined;
+  if (Math.min(south, north) > scope.legacyRadius) return undefined;
   return south <= north ? 'yuquan' : 'zijingang';
 };
 
 // From the last observed sample in one campus area to the first in the next.
 // Returning to the same area before reaching the other only updates departure.
-export const sliceCampusTrack = (path: Coordinate[], radius: number) => {
+export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
   const points = cleanPath(path.filter(validPoint));
   const parts: { from: number; to: number; direction: CampusDirection }[] = [];
   let lastCampus: ReturnType<typeof campusAt>;
   let lastInside = 0;
   points.forEach((point, index) => {
-    const campus = campusAt(point, radius);
+    const campus = campusAt(point, scope);
     if (!campus) return;
     if (lastCampus && lastCampus !== campus && index - lastInside > 1) {
       parts.push({
@@ -153,11 +235,11 @@ export const sliceCampusTrack = (path: Coordinate[], radius: number) => {
 
 export const findCampusTrips = (
   activities: Activity[],
-  radius: number
+  scope: CampusScope = { boundaryBuffer: DEFAULT_CAMPUS_BUFFER }
 ): CampusTrip[] => {
   const trips: CampusTrip[] = [];
   for (const activity of activities) {
-    const parts = sliceCampusTrack(pathForRun(activity), radius);
+    const parts = sliceCampusTrack(pathForRun(activity), scope);
     parts.forEach(({ from, to, ...part }, index) =>
       trips.push({
         ...part,

@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import CampusStreetPanel from './CampusStreetPanel';
 import {
   CAMPUSES,
-  CAMPUS_RADIUS_OPTIONS,
-  DEFAULT_CAMPUS_RADIUS,
+  CAMPUS_BUFFER_OPTIONS,
+  DEFAULT_CAMPUS_BUFFER,
   findCampusTrips,
   groupCampusCorridors,
   type CampusDirection,
@@ -40,14 +40,14 @@ const CommuteMap = ({
   traces: CampusTrip[];
   selected: number | null;
 }) => {
-  const { yuquan, zijingang } = CAMPUSES;
   const viewWidth = 640;
   const viewHeight = 385;
   const pad = 58;
-  let minX = Math.min(yuquan.center[0], zijingang.center[0]);
-  let maxX = Math.max(yuquan.center[0], zijingang.center[0]);
-  let minY = Math.min(yuquan.center[1], zijingang.center[1]);
-  let maxY = Math.max(yuquan.center[1], zijingang.center[1]);
+  const boundary = Object.values(CAMPUSES).flatMap(({ boundary }) => boundary);
+  let minX = Math.min(...boundary.map(([x]) => x));
+  let maxX = Math.max(...boundary.map(([x]) => x));
+  let minY = Math.min(...boundary.map(([, y]) => y));
+  let maxY = Math.max(...boundary.map(([, y]) => y));
   traces.forEach(({ segments }) =>
     segments.forEach((segment) =>
       segment.forEach(([x, y]) => {
@@ -74,7 +74,7 @@ const CommuteMap = ({
     <svg
       viewBox={'0 0 ' + viewWidth + ' ' + viewHeight}
       role="img"
-      aria-label="玉泉和紫金港之间的候选通勤轨迹"
+      aria-label="玉泉和紫金港的校区边界与候选通勤轨迹"
       className="block w-full"
     >
       <rect width={viewWidth} height={viewHeight} fill="#101619" />
@@ -96,6 +96,16 @@ const CommuteMap = ({
           y1={i * 60}
           y2={i * 60}
           stroke="#242d32"
+        />
+      ))}
+      {Object.values(CAMPUSES).map(({ label, boundary }) => (
+        <path
+          key={label}
+          d={pathData(boundary, project) + 'Z'}
+          fill="#86a6b9"
+          fillOpacity={0.14}
+          stroke="#8296a5"
+          strokeWidth={1.25}
         />
       ))}
       {traces.map(({ segments, id }, index) => (
@@ -142,7 +152,7 @@ const CommuteMap = ({
         ↑ 北
       </text>
       <text x={22} y={viewHeight - 18} fill="#a7bac4" fontSize={12}>
-        GPS 轨迹示意
+        阴影为校区边界
       </text>
     </svg>
   );
@@ -153,16 +163,16 @@ const CommutePanel = ({
   onPlay,
 }: {
   activities: Activity[];
-  onPlay: (_trip: CampusTrip, _radius: number) => void;
+  onPlay: (_trip: CampusTrip, _buffer: number) => void;
 }) => {
   const [year, setYear] = useState('all');
   const [direction, setDirection] = useState<'all' | CampusDirection>('all');
-  const [radius, setRadius] = useState(DEFAULT_CAMPUS_RADIUS);
+  const [buffer, setBuffer] = useState(DEFAULT_CAMPUS_BUFFER);
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
   const trips = useMemo(
-    () => findCampusTrips(activities, radius),
-    [activities, radius]
+    () => findCampusTrips(activities, { boundaryBuffer: buffer }),
+    [activities, buffer]
   );
   const years = useMemo(
     () =>
@@ -222,7 +232,7 @@ const CommutePanel = ({
             玉泉 ↔ 紫金港
           </h2>
           <p className="mt-2 text-sm text-slate-400">
-            在整条轨迹中寻找两校区之间的通行片段。一条活动里的往返会分开统计。
+            以两校区实际轮廓判断进出。边界外的容差也计入校区范围，往返分开统计。
           </p>
         </div>
         <div className="flex flex-wrap gap-2 sm:gap-3">
@@ -263,18 +273,18 @@ const CommutePanel = ({
             </select>
           </label>
           <label className="grid gap-1 text-xs text-slate-400">
-            每个校区的判定半径
+            校区边界外容差
             <select
-              value={radius}
+              value={buffer}
               onChange={(event) => {
-                setRadius(Number(event.target.value));
+                setBuffer(Number(event.target.value));
                 resetSelection();
               }}
               className="rounded-md border border-slate-700 bg-slate-900 px-2 py-2 text-sm text-slate-100"
             >
-              {CAMPUS_RADIUS_OPTIONS.map((meters) => (
+              {CAMPUS_BUFFER_OPTIONS.map((meters) => (
                 <option key={meters} value={meters}>
-                  {meters >= 1000 ? `${meters / 1000} 公里` : `${meters} 米`}
+                  {meters === 0 ? '仅校区内' : `${meters} 米`}
                 </option>
               ))}
             </select>
@@ -317,7 +327,7 @@ const CommutePanel = ({
           </h3>
           {topCorridors.length === 0 ? (
             <p className="mt-3 text-sm text-slate-400">
-              当前范围内没有足够密集的走廊记录。可以放宽校区半径或切换年份。
+              当前范围内没有足够密集的走廊记录。可以放宽边界外容差或切换年份。
             </p>
           ) : (
             <ul className="mt-2 space-y-1.5">
@@ -403,7 +413,7 @@ const CommutePanel = ({
                     <button
                       type="button"
                       className="mr-3 text-lime-200 underline underline-offset-2"
-                      onClick={() => onPlay(trip, radius)}
+                      onClick={() => onPlay(trip, buffer)}
                     >
                       回放
                     </button>
@@ -431,7 +441,7 @@ const CommutePanel = ({
       )}
       <CampusStreetPanel
         trips={filtered}
-        onPlay={(trip) => onPlay(trip, radius)}
+        onPlay={(trip) => onPlay(trip, buffer)}
       />
     </section>
   );

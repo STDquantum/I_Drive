@@ -87,7 +87,7 @@ const CampusStreetPanel = ({
         rel="noreferrer"
         className="mt-2 inline-block text-xs text-neutral-400 hover:underline"
       >
-        街道数据 © OpenStreetMap 贡献者 · ODbL
+        校区边界和街道数据 © OpenStreetMap 贡献者 · ODbL
       </a>
     </section>
   );

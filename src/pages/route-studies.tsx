@@ -6,8 +6,7 @@ import OverlapPanel from '@/components/RouteStudies/OverlapPanel';
 import PlaybackPanel from '@/components/RouteStudies/PlaybackPanel';
 import useActivities from '@/hooks/useActivities';
 import {
-  CAMPUS_RADIUS_OPTIONS,
-  DEFAULT_CAMPUS_RADIUS,
+  campusScopeFromQuery,
   findCampusTrips,
   type CampusTrip,
 } from '@/utils/campusCommute';
@@ -25,10 +24,8 @@ const RouteStudies = () => {
     views.find(({ id }) => id === params.get('view'))?.id ?? 'overlap';
   const activityId = params.get('activity');
   const tripId = params.get('trip');
-  const requestedRadius = Number(params.get('radius'));
-  const radius = CAMPUS_RADIUS_OPTIONS.includes(requestedRadius)
-    ? requestedRadius
-    : DEFAULT_CAMPUS_RADIUS;
+  const buffer = params.get('buffer');
+  const oldRadius = params.get('radius');
   const selectedActivity = useMemo(
     () =>
       activityId
@@ -39,19 +36,20 @@ const RouteStudies = () => {
   const selectedTrip = useMemo(
     () =>
       tripId && selectedActivity
-        ? findCampusTrips([selectedActivity], radius).find(
-            ({ id }) => id === tripId
-          )
+        ? findCampusTrips(
+            [selectedActivity],
+            campusScopeFromQuery(buffer, oldRadius)
+          ).find(({ id }) => id === tripId)
         : undefined,
-    [radius, selectedActivity, tripId]
+    [buffer, oldRadius, selectedActivity, tripId]
   );
 
-  const openPlayback = (trip: CampusTrip, tripRadius: number) => {
+  const openPlayback = (trip: CampusTrip, tripBuffer: number) => {
     setParams({
       view: 'playback',
       activity: String(trip.activity.run_id),
       trip: trip.id,
-      radius: String(tripRadius),
+      buffer: String(tripBuffer),
     });
   };
 
