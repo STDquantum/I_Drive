@@ -1,20 +1,12 @@
 {
-  "__vite-optional-peer-dep:mapbox-gl:react-map-gl": {
-    "file": "assets/__vite-optional-peer-dep_mapbox-gl_react-map-gl-b25bb000.js",
-    "isDynamicEntry": true,
-    "src": "__vite-optional-peer-dep:mapbox-gl:react-map-gl"
-  },
   "_activities-7c3c6284.js": {
     "file": "assets/activities-7c3c6284.js"
   },
-  "_vendors-5148a232.js": {
+  "_vendors-9dba6e19.js": {
     "css": [
       "assets/vendors-2b661aa2.css"
     ],
-    "dynamicImports": [
-      "__vite-optional-peer-dep:mapbox-gl:react-map-gl"
-    ],
-    "file": "assets/vendors-5148a232.js"
+    "file": "assets/vendors-9dba6e19.js"
   },
   "assets/end.svg": {
     "file": "assets/end-e0449409.svg",
@@ -28,9 +20,9 @@
     "assets": [
       "assets/github-ce4b2232.svg"
     ],
-    "file": "assets/github.svg-dc53a16e.js",
+    "file": "assets/github.svg-f1829478.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/github.svg"
@@ -39,9 +31,9 @@
     "assets": [
       "assets/grid-12ba3838.svg"
     ],
-    "file": "assets/grid.svg-c4c8fe2b.js",
+    "file": "assets/grid.svg-ae604706.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/grid.svg"
@@ -54,9 +46,9 @@
     "assets": [
       "assets/year_2017-8229c889.svg"
     ],
-    "file": "assets/year_2017-2f74818e.js",
+    "file": "assets/year_2017-dbbc2090.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2017.svg"
@@ -65,9 +57,9 @@
     "assets": [
       "assets/year_2018-a86f38bd.svg"
     ],
-    "file": "assets/year_2018-5ca04600.js",
+    "file": "assets/year_2018-3bfb255c.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2018.svg"
@@ -76,9 +68,9 @@
     "assets": [
       "assets/year_2019-e481bf8b.svg"
     ],
-    "file": "assets/year_2019-0d6000b4.js",
+    "file": "assets/year_2019-603603e8.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2019.svg"
@@ -87,9 +79,9 @@
     "assets": [
       "assets/year_2020-ee83f4a1.svg"
     ],
-    "file": "assets/year_2020-466f0046.js",
+    "file": "assets/year_2020-fe1bd4ce.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2020.svg"
@@ -98,9 +90,9 @@
     "assets": [
       "assets/year_2021-12b469cf.svg"
     ],
-    "file": "assets/year_2021-234493e2.js",
+    "file": "assets/year_2021-06a44332.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2021.svg"
@@ -109,9 +101,9 @@
     "assets": [
       "assets/year_2022-b92dbf84.svg"
     ],
-    "file": "assets/year_2022-fce9bcc0.js",
+    "file": "assets/year_2022-3db0ceab.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2022.svg"
@@ -120,9 +112,9 @@
     "assets": [
       "assets/year_2023-7608f1b7.svg"
     ],
-    "file": "assets/year_2023-041bbd37.js",
+    "file": "assets/year_2023-d7f51924.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2023.svg"
@@ -131,9 +123,9 @@
     "assets": [
       "assets/year_2024-ae9b8bd3.svg"
     ],
-    "file": "assets/year_2024-b13ba354.js",
+    "file": "assets/year_2024-1f837c48.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2024.svg"
@@ -142,9 +134,9 @@
     "assets": [
       "assets/year_2025-7a2610e9.svg"
     ],
-    "file": "assets/year_2025-ff9afdcf.js",
+    "file": "assets/year_2025-79d3eeeb.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2025.svg"
@@ -153,20 +145,20 @@
     "assets": [
       "assets/year_2026-cd5489c6.svg"
     ],
-    "file": "assets/year_2026-10c78e56.js",
+    "file": "assets/year_2026-9ecb368f.js",
     "imports": [
-      "_vendors-5148a232.js"
+      "_vendors-9dba6e19.js"
     ],
     "isDynamicEntry": true,
     "src": "assets/year_2026.svg"
   },
   "index.css": {
-    "file": "assets/index-7d6d7a30.css",
+    "file": "assets/index-e08f1d7f.css",
     "src": "index.css"
   },
   "index.html": {
     "css": [
-      "assets/index-7d6d7a30.css"
+      "assets/index-e08f1d7f.css"
     ],
     "dynamicImports": [
       "assets/year_2017.svg",
@@ -182,9 +174,9 @@
       "assets/github.svg",
       "assets/grid.svg"
     ],
-    "file": "assets/index-5714ce8a.js",
+    "file": "assets/index-1f91f505.js",
     "imports": [
-      "_vendors-5148a232.js",
+      "_vendors-9dba6e19.js",
       "_activities-7c3c6284.js"
     ],
     "isEntry": true,
