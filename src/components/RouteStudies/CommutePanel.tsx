@@ -19,7 +19,16 @@ const DIRECTIONS = {
   south: '紫金港 → 玉泉',
 };
 
-const ACCENTS = ['#b8f5a0', '#80ccf6', '#f7c585', '#d0aefa'];
+const ACCENTS = [
+  '#b8f5a0',
+  '#80ccf6',
+  '#f7c585',
+  '#d0aefa',
+  '#f9a8d4',
+  '#67e8d5',
+  '#fde68a',
+  '#a5b4fc',
+];
 const MAX_CORRIDORS = ACCENTS.length;
 const TRIPS_PER_PAGE = 10;
 const formatKm = (meters: number) => (meters / 1000).toFixed(1);
@@ -174,7 +183,7 @@ const CommutePanel = ({
   const [direction, setDirection] = useState<'all' | CampusDirection>('all');
   const [buffer, setBuffer] = useState(DEFAULT_CAMPUS_BUFFER);
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
-  const [overlayCorridors, setOverlayCorridors] = useState(false);
+  const [overlayCorridors, setOverlayCorridors] = useState(true);
   const [mappedTrip, setMappedTrip] = useState<CampusTrip>();
   const mapPanel = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
@@ -369,7 +378,10 @@ const CommutePanel = ({
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">
-              代表轨迹{corridors.length > MAX_CORRIDORS ? ' · 前四组' : ''}
+              代表轨迹
+              {corridors.length > MAX_CORRIDORS
+                ? ` · 前 ${MAX_CORRIDORS} 组`
+                : ''}
             </h3>
             {topCorridors.length > 1 && (
               <label className="flex items-center gap-2 text-xs text-slate-300">

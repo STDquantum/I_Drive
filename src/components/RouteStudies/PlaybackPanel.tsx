@@ -11,6 +11,7 @@ import {
 import { loadPlaybackTiming } from '@/utils/playbackTiming';
 import { pathForRun, type Activity } from '@/utils/utils';
 import type { CampusTrip } from '@/utils/campusCommute';
+import PlaybackStreetMap from './PlaybackStreetMap';
 
 const ALL_YEARS = 'all';
 const DEFAULT_ACTIVITY_LIMIT = 50;
@@ -121,56 +122,62 @@ const RoutePlayer = ({
   return (
     <>
       <div className="overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950">
-        <svg
-          viewBox={PLAYBACK_VIEW_BOX}
-          className="block w-full"
-          role="img"
-          aria-labelledby={mapTitle}
-        >
-          <title id={mapTitle}>单条活动轨迹，亮线为已播放路段</title>
-          <RouteOutline route={route} />
-          {route.legs.slice(0, frame.legIndex + 1).map((leg, index) => {
-            const line = index === frame.legIndex ? frame.line : leg.line;
-            return (
-              line && (
-                <path
-                  key={leg.offset}
-                  d={line}
-                  fill="none"
-                  stroke="#d6e65d"
-                  strokeWidth={3.6}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              )
-            );
-          })}
-          <circle
-            cx={startX}
-            cy={startY}
-            r={5}
-            fill="#a3e635"
-            stroke="#18181b"
-            strokeWidth={2}
-          />
-          <circle
-            cx={endX}
-            cy={endY}
-            r={5}
-            fill="#fb7185"
-            stroke="#18181b"
-            strokeWidth={2}
-          />
-          <circle
-            cx={x}
-            cy={y}
-            r={6}
-            fill="#fafafa"
-            stroke="#18181b"
-            strokeWidth={2}
-          />
-        </svg>
+        <PlaybackStreetMap
+          route={route}
+          frame={frame}
+          fallback={
+            <svg
+              viewBox={PLAYBACK_VIEW_BOX}
+              className="block w-full"
+              role="img"
+              aria-labelledby={mapTitle}
+            >
+              <title id={mapTitle}>单条活动轨迹，亮线为已播放路段</title>
+              <RouteOutline route={route} />
+              {route.legs.slice(0, frame.legIndex + 1).map((leg, index) => {
+                const line = index === frame.legIndex ? frame.line : leg.line;
+                return (
+                  line && (
+                    <path
+                      key={leg.offset}
+                      d={line}
+                      fill="none"
+                      stroke="#d6e65d"
+                      strokeWidth={3.6}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )
+                );
+              })}
+              <circle
+                cx={startX}
+                cy={startY}
+                r={5}
+                fill="#a3e635"
+                stroke="#18181b"
+                strokeWidth={2}
+              />
+              <circle
+                cx={endX}
+                cy={endY}
+                r={5}
+                fill="#fb7185"
+                stroke="#18181b"
+                strokeWidth={2}
+              />
+              <circle
+                cx={x}
+                cy={y}
+                r={6}
+                fill="#fafafa"
+                stroke="#18181b"
+                strokeWidth={2}
+              />
+            </svg>
+          }
+        />
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-800 px-3 py-2 text-xs text-neutral-400">
           <span>
             <span aria-hidden="true" className="mr-1 text-lime-400">

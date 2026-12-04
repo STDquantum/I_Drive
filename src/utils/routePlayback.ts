@@ -11,6 +11,7 @@ export const PLAYBACK_VIEW_BOX = '0 0 800 360';
 type ScreenPoint = [number, number];
 
 interface PlaybackLeg {
+  coordinates: Coordinate[];
   points: ScreenPoint[];
   distances: number[];
   length: number;
@@ -155,6 +156,12 @@ export const buildPlaybackRoute = (
     const offset = routeLength;
     routeLength += length;
     return {
+      coordinates: leg.points.map(
+        ([lon, lat]): Coordinate => [
+          anchor + wrappedLongitude(lon - anchor),
+          lat,
+        ]
+      ),
       points,
       distances: leg.distances,
       length,
@@ -218,11 +225,20 @@ export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   const leg = route.legs[legIndex];
 
   const inLeg = progress - leg.offset;
-  if (inLeg <= 0) return { legIndex, position: leg.points[0], line: '' };
+  if (inLeg <= 0)
+    return {
+      legIndex,
+      position: leg.points[0],
+      coordinate: leg.coordinates[0],
+      completeVertices: 0,
+      line: '',
+    };
   if (progress === leg.offset + leg.length) {
     return {
       legIndex,
       position: leg.points[leg.points.length - 1],
+      coordinate: leg.coordinates[leg.coordinates.length - 1],
+      completeVertices: leg.coordinates.length,
       line: leg.line,
     };
   }
@@ -242,10 +258,21 @@ export const playbackFrame = (route: PlaybackRoute, distance: number) => {
     Number((from[0] + (to[0] - from[0]) * fraction).toFixed(3)),
     Number((from[1] + (to[1] - from[1]) * fraction).toFixed(3)),
   ];
+  const [startLongitude, startLatitude] = leg.coordinates[lower];
+  const [endLongitude, endLatitude] = leg.coordinates[upper];
+  const startY = mercatorLatitude(startLatitude);
+  const coordinate: Coordinate = [
+    startLongitude + (endLongitude - startLongitude) * fraction,
+    Math.atan(
+      Math.sinh(startY + (mercatorLatitude(endLatitude) - startY) * fraction)
+    ) / DEG_TO_RAD,
+  ];
   // End the actual SVG geometry at the same point as the marker.
   return {
     legIndex,
     position,
+    coordinate,
+    completeVertices: lower + 1,
     line: `${leg.line.slice(0, leg.vertexEnds[lower])} L${position[0]} ${position[1]}`,
   };
 };

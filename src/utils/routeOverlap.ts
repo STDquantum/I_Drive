@@ -57,11 +57,19 @@ export type OverlapSegment = {
   activities: number;
   days: number;
   sampleActivity: Activity;
+  edgeKeys: string[];
 };
 
 export type OverlapResult = { segments: OverlapSegment[]; considered: number };
 
-const activityEdges = (path: Coordinate[], area?: Area) => {
+const activityEdges = (
+  path: Coordinate[],
+  area?: Area,
+  sample?: {
+    edge: (_from: Point, _to: Point, _length: number) => void;
+    crossing: (_key: string, _fraction: number) => void;
+  }
+) => {
   const edges = new Map<string, TraversedEdge>();
   let anchor: Point | undefined;
   for (const coordinate of path) {
@@ -82,6 +90,7 @@ const activityEdges = (path: Coordinate[], area?: Area) => {
     if (gap < MIN_POINT_SPACING) continue;
     anchor = point;
     if (gap > MAX_GPS_GAP) continue;
+    sample?.edge(previous, point, gap);
 
     // Sample within the grid scale so a sparse line still visits the cells it crosses.
     const steps = Math.ceil(gap / (OVERLAP_GRID_METERS / 3));
@@ -96,6 +105,7 @@ const activityEdges = (path: Coordinate[], area?: Area) => {
       if (fromKey === toKey) continue;
       const key =
         fromKey < toKey ? `${fromKey}|${toKey}` : `${toKey}|${fromKey}`;
+      sample?.crossing(key, (step - 0.5) / steps);
       if (
         !edges.has(key) &&
         inArea(cellToCoordinate(from), area) &&
@@ -262,6 +272,7 @@ export const analyzeRouteOverlap = (
       activities: shared.length,
       days: distinctDays(shared, dates),
       sampleActivity: records[shared[shared.length - 1]],
+      edgeKeys: joined,
     });
     segments.sort(
       (a, b) =>
@@ -271,4 +282,70 @@ export const analyzeRouteOverlap = (
   }
 
   return { segments, considered };
+};
+
+// Show a real GPS example of the grid matches instead of drawing links between cell centers.
+export const overlapSample = (segment: OverlapSegment): Coordinate[][] => {
+  const edges = new Set(segment.edgeKeys);
+  type Section = {
+    points: Point[];
+    distances: number[];
+    spans: [number, number][];
+  };
+  const sections: Section[] = [];
+  let current: Section | undefined;
+  let start = 0;
+  let length = 0;
+  activityEdges(pathForRun(segment.sampleActivity), undefined, {
+    edge: (from, to, distance) => {
+      if (current?.points.at(-1) !== from) {
+        current = { points: [from], distances: [0], spans: [] };
+        sections.push(current);
+      }
+      start = current.distances.at(-1)!;
+      length = distance;
+      current.points.push(to);
+      current.distances.push(start + length);
+    },
+    crossing: (key, fraction) => {
+      if (!current || !edges.has(key)) return;
+      const middle = start + length * fraction;
+      const low = Math.max(0, middle - OVERLAP_GRID_METERS / 2);
+      const high = middle + OVERLAP_GRID_METERS / 2;
+      const last = current.spans.at(-1);
+      // Follow the actual GPS record between nearby hits. Sections never bridge GPS gaps.
+      if (last && low - last[1] <= OVERLAP_GRID_METERS) last[1] = high;
+      else current.spans.push([low, high]);
+    },
+  });
+
+  const geographic = ([x, y]: Point): Coordinate => [
+    x / EAST_METERS_PER_DEGREE,
+    y / METERS_PER_DEGREE,
+  ];
+  return sections.flatMap(({ points, distances, spans }) => {
+    let i = 1;
+    const at = (distance: number): Coordinate => {
+      while (i < distances.length - 1 && distances[i] < distance) i++;
+      const before = points[i - 1];
+      const after = points[i];
+      const fraction =
+        (distance - distances[i - 1]) / (distances[i] - distances[i - 1]);
+      return geographic([
+        before[0] + (after[0] - before[0]) * fraction,
+        before[1] + (after[1] - before[1]) * fraction,
+      ]);
+    };
+    return spans.map(([low, high]) => {
+      const first = at(low);
+      const line = [first];
+      const end = Math.min(high, distances.at(-1)!);
+      while (distances[i] < end) {
+        line.push(geographic(points[i]));
+        i++;
+      }
+      line.push(at(end));
+      return line;
+    });
+  });
 };

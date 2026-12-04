@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Map, { NavigationControl, type MapRef } from 'react-map-gl/maplibre';
+import type { Coordinate } from '@/utils/utils';
+import 'maplibre-gl/dist/maplibre-gl.css';
+
+export type StudyBounds = [Coordinate, Coordinate];
+
+export const studyBounds = (points: Iterable<Coordinate>): StudyBounds => {
+  const southwest: Coordinate = [Infinity, Infinity];
+  const northeast: Coordinate = [-Infinity, -Infinity];
+  for (const [lon, lat] of points) {
+    southwest[0] = Math.min(southwest[0], lon);
+    southwest[1] = Math.min(southwest[1], lat);
+    northeast[0] = Math.max(northeast[0], lon);
+    northeast[1] = Math.max(northeast[1], lat);
+  }
+  return [southwest, northeast];
+};
+
+const localStyle = {
+  version: 8 as const,
+  sources: {},
+  layers: [
+    {
+      id: 'background',
+      type: 'background' as const,
+      paint: { 'background-color': '#111827' },
+    },
+  ],
+};
+
+const fitOptions = { padding: 44, maxZoom: 16, duration: 0 };
+
+const RouteStudyMap = ({
+  bounds,
+  label,
+  children,
+  fallback,
+  localLayers,
+}: {
+  bounds: StudyBounds;
+  label: string;
+  children: ReactNode;
+  fallback: ReactNode;
+  localLayers?: ReactNode;
+}) => {
+  const map = useRef<MapRef>(null);
+  const [status, setStatus] = useState<
+    'loading' | 'remote' | 'local' | 'unavailable'
+  >('loading');
+  const ready = status === 'remote' || status === 'local';
+
+  useEffect(() => {
+    if (ready) map.current?.fitBounds(bounds, fitOptions);
+  }, [bounds, ready]);
+
+  if (status === 'unavailable' || (status === 'local' && !localLayers))
+    return fallback;
+
+  return (
+    <div className="relative min-w-0" role="region" aria-label={label}>
+      <Map
+        ref={map}
+        mapStyle={
+          status === 'local'
+            ? localStyle
+            : 'https://tiles.openfreemap.org/styles/dark'
+        }
+        initialViewState={{ bounds, fitBoundsOptions: fitOptions }}
+        style={{ width: '100%', height: 'clamp(320px, 48vh, 490px)' }}
+        cooperativeGestures
+        dragRotate={false}
+        touchPitch={false}
+        onLoad={({ target }) => {
+          if (target.getLayer('highway_name_other')) {
+            target.setPaintProperty(
+              'highway_name_other',
+              'text-color',
+              '#d1d9e1'
+            );
+            target.setPaintProperty(
+              'highway_name_other',
+              'text-halo-color',
+              '#101519'
+            );
+          }
+          setStatus((previous) => (previous === 'local' ? previous : 'remote'));
+        }}
+        onError={(event) => {
+          if (!map.current || /webgl|context lost/i.test(event.error.message))
+            setStatus('unavailable');
+          else if (status === 'loading') setStatus('local');
+        }}
+      >
+        {status === 'local' && localLayers}
+        {children}
+        <NavigationControl position="top-right" showCompass={false} />
+      </Map>
+      <button
+        type="button"
+        onClick={() => map.current?.fitBounds(bounds, fitOptions)}
+        className="absolute left-2 top-2 rounded-md border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+      >
+        恢复地图视野
+      </button>
+      {status === 'local' && (
+        <span
+          role="status"
+          className="pointer-events-none absolute bottom-2 left-2 rounded bg-slate-950 px-2 py-1 text-xs text-slate-200"
+        >
+          本地街道简图
+        </span>
+      )}
+    </div>
+  );
+};
+
+export default RouteStudyMap;

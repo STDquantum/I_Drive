@@ -1,8 +1,12 @@
-import { useId, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Layer, Source } from 'react-map-gl/maplibre';
+import type { FeatureCollection, MultiLineString } from 'geojson';
+import RouteStudyMap, { studyBounds, type StudyBounds } from './RouteStudyMap';
 import { type Activity, type Coordinate } from '@/utils/utils';
 import {
   analyzeRouteOverlap,
+  overlapSample,
   OVERLAP_AREAS,
   OVERLAP_GRID_METERS,
   type OverlapArea,
@@ -15,133 +19,102 @@ const selectClass =
 const distanceLabel = (value: number) =>
   value >= 1000 ? `${(value / 1000).toFixed(1)} km` : `${Math.round(value)} m`;
 
-const SegmentDiagram = ({
-  selected,
-  segments,
-}: {
-  selected: OverlapSegment;
-  segments: OverlapSegment[];
-}) => {
-  const gridId = useId();
-  const clipId = useId();
-  const width = 640;
-  const height = 310;
-  const xs = selected.points.map(([lon]) => lon);
-  const ys = selected.points.map(([, lat]) => lat);
-  const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-  const longitudeScale = Math.cos((cy * Math.PI) / 180);
-  const scale = Math.min(
-    (width - 100) /
-      Math.max((Math.max(...xs) - Math.min(...xs)) * longitudeScale, 0.002),
-    (height - 70) / Math.max(Math.max(...ys) - Math.min(...ys), 0.002)
-  );
-  const project = ([lon, lat]: Coordinate) => [
-    (lon - cx) * longitudeScale * scale + width / 2,
-    (cy - lat) * scale + height / 2,
-  ];
-  const path = (points: Coordinate[]) =>
-    points
-      .map((point) =>
-        project(point)
-          .map((n) => n.toFixed(1))
-          .join(',')
-      )
-      .join(' ');
-  const markers = [
-    selected.points[0],
-    selected.points[selected.points.length - 1],
-  ].map(project);
+const SegmentMap = ({ selected }: { selected: OverlapSegment }) => {
+  const { lines, bounds, data } = useMemo(() => {
+    const lines = overlapSample(selected);
+    const bounds = studyBounds([...selected.points, ...lines.flat()]);
+    const data: FeatureCollection<MultiLineString> = {
+      type: 'FeatureCollection',
+      features: [
+        {
+          type: 'Feature',
+          properties: {},
+          geometry: { type: 'MultiLineString', coordinates: lines },
+        },
+      ],
+    };
+    return { lines, bounds, data };
+  }, [selected]);
 
   return (
     <figure className="min-w-0 overflow-hidden rounded-xl border border-neutral-800 bg-[#131a20]">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        role="img"
-        aria-label={`当前重合路段，${selected.activities} 次活动经过`}
-        className="block h-auto w-full bg-[#11171c]"
+      <RouteStudyMap
+        bounds={bounds}
+        label={'重合路段地图，' + selected.activities + ' 次活动经过'}
+        fallback={<SegmentFallback lines={lines} bounds={bounds} />}
       >
-        <defs>
-          <pattern
-            id={gridId}
-            width="26"
-            height="26"
-            patternUnits="userSpaceOnUse"
-          >
-            <path
-              d="M 26 0 L 0 0 L 0 26"
-              fill="none"
-              stroke="#25333c"
-              strokeWidth="1"
-            />
-          </pattern>
-          <clipPath id={clipId}>
-            <rect width={width} height={height} />
-          </clipPath>
-        </defs>
-        <rect width={width} height={height} fill={`url(#${gridId})`} />
-        <g
-          clipPath={`url(#${clipId})`}
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {segments
-            .filter((segment) => segment.id !== selected.id)
-            .map((segment) => (
-              <polyline
-                key={segment.id}
-                points={path(segment.points)}
-                stroke="#549393"
-                strokeWidth="2.5"
-                opacity="0.6"
-              />
-            ))}
-          <polyline
-            points={path(selected.points)}
-            stroke="#253c37"
-            strokeWidth="12"
+        <Source id="overlap-sample" type="geojson" data={data}>
+          <Layer
+            id="overlap-sample-casing"
+            type="line"
+            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            paint={{ 'line-color': '#182018', 'line-width': 9 }}
           />
-          <polyline
-            points={path(selected.points)}
-            stroke="#d9f48b"
-            strokeWidth="4"
+          <Layer
+            id="overlap-sample-line"
+            type="line"
+            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            paint={{ 'line-color': '#d9f48b', 'line-width': 4.5 }}
           />
-          {markers.map(([x, y], index) => (
-            <circle
-              key={index}
-              cx={x}
-              cy={y}
-              r="5"
-              fill="#d9f48b"
-              stroke="#131a20"
-              strokeWidth="2"
-            />
-          ))}
-        </g>
-        <g fill="#a9b9c4" textAnchor="middle" fontSize="12">
-          <text x={width - 30} y="23">
-            北
-          </text>
-          <path d={`M${width - 30} 28 l-4 9 h8z`} />
-        </g>
-      </svg>
+        </Source>
+      </RouteStudyMap>
       <figcaption className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm text-neutral-300">
         <span>
           <span className="mr-2 inline-block h-[3px] w-5 rounded bg-[#d9f48b] align-middle" />
-          当前路段{' '}
-          <span className="text-neutral-400">
-            · {distanceLabel(selected.length)}
-          </span>
+          GPS 样本 · 重合范围约 {distanceLabel(selected.length)}
         </span>
         <Link
           className="rounded px-2 py-1 text-[#d9f48b] underline-offset-4 hover:underline"
-          to={`/?activity=${selected.sampleActivity.run_id}`}
+          to={'/?activity=' + selected.sampleActivity.run_id}
         >
           看原始轨迹
         </Link>
       </figcaption>
     </figure>
+  );
+};
+
+const SegmentFallback = ({
+  lines,
+  bounds,
+}: {
+  lines: Coordinate[][];
+  bounds: StudyBounds;
+}) => {
+  const [[west, south], [east, north]] = bounds;
+  const midLat = (north + south) / 2;
+  const scaleX = Math.cos((midLat * Math.PI) / 180);
+  const scale = Math.min(
+    540 / ((east - west) * scaleX || 0.0001),
+    210 / (north - south || 0.0001)
+  );
+  return (
+    <svg
+      viewBox="0 0 640 310"
+      role="img"
+      aria-label="重合路段的原始 GPS 样本"
+      className="block w-full"
+    >
+      {lines.map((line, index) => (
+        <polyline
+          key={index}
+          points={line
+            .map(
+              ([lon, lat]) =>
+                320 +
+                (lon - (west + east) / 2) * scaleX * scale +
+                ',' +
+                (155 - (lat - midLat) * scale)
+            )
+            .join(' ')}
+          fill="none"
+          stroke="#d9f48b"
+          strokeWidth={4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      ))}
+    </svg>
   );
 };
 
@@ -220,7 +193,7 @@ const OverlapPanel = ({ activities }: { activities: Activity[] }) => {
       </div>
       {selected ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(15rem,1fr)]">
-          <SegmentDiagram selected={selected} segments={result.segments} />
+          <SegmentMap selected={selected} />
           <ol
             aria-label="按活动次数排序的重合路段"
             className="max-h-80 divide-y divide-neutral-800 overflow-y-auto rounded-xl border border-neutral-800 bg-[#131a20]"
@@ -261,9 +234,9 @@ const OverlapPanel = ({ activities }: { activities: Activity[] }) => {
         </p>
       )}
       <p className="text-sm leading-relaxed text-neutral-400">
-        按约 {OVERLAP_GRID_METERS}{' '}
-        米网格估算，同一条活动经过同段只计一次。排除不足 1
-        公里的活动，并跳过短距离漂移和大的定位跳点。并行街道可能合并，可打开原始轨迹核对。
+        统计哪些小段被不同活动反复经过，同一次活动来回经过只计一次。约{' '}
+        {OVERLAP_GRID_METERS} 米网格用于归并相近的 GPS
+        记录，地图高亮其中一次的原始走法。相邻平行道路可能会合并，长度也是估算值。
       </p>
     </section>
   );
