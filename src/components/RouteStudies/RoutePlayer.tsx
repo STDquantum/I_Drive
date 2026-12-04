@@ -14,6 +14,8 @@ import {
 import PlaybackStreetMap from './PlaybackStreetMap';
 
 const DEFAULT_SECONDS = 18;
+const EXTRA_SECONDS_PER_TRACK = 4;
+const MAX_PROPORTIONAL_SECONDS = 60;
 const SPEEDS = [0.5, 1, 2, 4, 10, 30, 60];
 
 export const controlClass =
@@ -61,14 +63,14 @@ const RoutePlayer = ({
   const currentElapsed = useRef(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [mode, setMode] = useState('real');
+  const [mode, setMode] = useState('proportional');
   const [fixedSeconds, setFixedSeconds] = useState(String(DEFAULT_SECONDS));
   const [view, setView] = useState('all');
   const [focusId, setFocusId] = useState<number>();
   const progressId = useId();
   const fixedDuration =
     Math.max(1, Number(fixedSeconds) || DEFAULT_SECONDS) * 1000;
-  const tracks = useMemo(
+  const timedTracks = useMemo(
     () =>
       playing.map(({ track, route }) => {
         const rawTimes = profiles.get(track.activity.run_id);
@@ -87,20 +89,41 @@ const RoutePlayer = ({
           track,
           route,
           timeline,
-          duration:
-            mode === 'fixed'
-              ? fixedDuration
-              : (timeline?.duration ?? estimatedDuration),
+          originalDuration: timeline?.duration ?? estimatedDuration,
         };
       }),
-    [fixedDuration, mode, playing, profiles]
+    [playing, profiles]
+  );
+  const { tracks, duration } = useMemo(() => {
+    if (!timedTracks.length) return { tracks: [], duration: 0 };
+
+    const longest = timedTracks.reduce(
+      (max, { originalDuration }) => Math.max(max, originalDuration),
+      0
+    );
+    const proportionalDuration =
+      Math.min(
+        MAX_PROPORTIONAL_SECONDS,
+        DEFAULT_SECONDS + (timedTracks.length - 1) * EXTRA_SECONDS_PER_TRACK
+      ) * 1000;
+    const duration = mode === 'fixed' ? fixedDuration : proportionalDuration;
+    return {
+      duration,
+      tracks: timedTracks.map((entry) => ({
+        ...entry,
+        duration:
+          mode === 'fixed'
+            ? duration
+            : (entry.originalDuration / longest) * duration,
+      })),
+    };
+  }, [fixedDuration, mode, timedTracks]);
+  const estimatedPlaybackSeconds = (duration / speed / 1000).toLocaleString(
+    'zh-CN',
+    { maximumFractionDigits: 1 }
   );
   const waiting = playing.some(
     ({ track }) => !profiles.has(track.activity.run_id)
-  );
-  const duration = tracks.reduce(
-    (longest, entry) => Math.max(longest, entry.duration),
-    0
   );
 
   const seek = (time: number) => {
@@ -261,7 +284,7 @@ const RoutePlayer = ({
               reset();
             }}
           >
-            <option value="real">真实时间流速</option>
+            <option value="proportional">按记录时长比例</option>
             <option value="fixed">固定每条播放时长</option>
           </select>
         </label>
@@ -301,6 +324,14 @@ const RoutePlayer = ({
           </select>
         </label>
       </div>
+      {!!duration && (
+        <p className="text-sm text-neutral-400">
+          {tracks.length} 条轨迹一起出发 · 当前倍率预计用时{' '}
+          <span className="tabular-nums text-neutral-200">
+            {estimatedPlaybackSeconds} 秒
+          </span>
+        </p>
+      )}
       {waiting && (
         <p role="status" className="text-sm text-neutral-400">
           正在查找逐点时间…
@@ -368,7 +399,7 @@ const RoutePlayer = ({
                 {formatElapsed(trackDuration)}
                 {!timeline && (
                   <span className="ml-2 text-xs text-neutral-400">
-                    {mode === 'real' ? '时长估算' : '按距离匀速'}
+                    {mode === 'proportional' ? '原始时长为估算' : '按距离匀速'}
                   </span>
                 )}
               </span>
