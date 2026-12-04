@@ -5,6 +5,12 @@ const DEG_TO_RAD = Math.PI / 180;
 export const PLAYBACK_VIEW_BOX = '0 0 800 360';
 export const PLAYBACK_CHUNK_SEGMENTS = 128;
 
+export const playbackHref = (activityIds: readonly number[]) => {
+  const params = new URLSearchParams({ view: 'playback' });
+  for (const id of activityIds) params.append('activity', String(id));
+  return '/route-studies?' + params.toString();
+};
+
 export interface PlaybackRoute {
   coordinates: Coordinate[];
   distances: number[];

@@ -2,6 +2,30 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --page-gutter: clamp(20px, 4vw + 4px, 40px);
+  color-scheme: dark;
+  background-color: #1a1a1a;
+  scrollbar-color: #626262 #242424;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --page-gutter: 4rem;
+  }
+}
+
+@supports not (scrollbar-color: #626262 #242424) {
+  ::-webkit-scrollbar {
+    background-color: #242424;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: #626262;
+    border-radius: 6px;
+  }
+}
+
 img::selection {
   background: transparent;
 }

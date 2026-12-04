@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   sortDateFunc,
   sortDateFuncReverse,
@@ -6,7 +7,8 @@ import {
   Activity,
   RunIds,
 } from '@/utils/utils';
-import { SHOW_ELEVATION_GAIN, SHOW_BPM } from "@/utils/const";
+import { SHOW_ELEVATION_GAIN, SHOW_BPM } from '@/utils/const';
+import { playbackHref } from '@/utils/routePlayback';
 
 import RunRow from './RunRow';
 import styles from './style.module.css';
@@ -70,8 +72,8 @@ const RunTable = ({
     ['Time', sortRunTimeFunc],
     ['Date', sortDateFuncClick],
   ]);
-  if (!SHOW_ELEVATION_GAIN){
-    sortFuncMap.delete('Elevation Gain')
+  if (!SHOW_ELEVATION_GAIN) {
+    sortFuncMap.delete('Elevation Gain');
   }
   if (!SHOW_BPM) {
     sortFuncMap.delete('BPM');
@@ -79,6 +81,9 @@ const RunTable = ({
 
   const selectedRunIdSet = new Set(selectedRunIds);
   const selectedRuns = runs.filter((run) => selectedRunIdSet.has(run.run_id));
+  const playableIds = selectedRuns
+    .filter((run) => run.summary_polyline)
+    .map((run) => run.run_id);
   const selectedDistance = selectedRuns.reduce(
     (total, run) => total + run.distance,
     0
@@ -128,6 +133,9 @@ const RunTable = ({
         <button type="button" onClick={() => onSelectionChange([])}>
           全部取消
         </button>
+        {playableIds.length > 0 && (
+          <Link to={playbackHref(playableIds)}>回放所选</Link>
+        )}
         {selectedRuns.length > 0 && (
           <>
             <span>{(selectedDistance / 1000).toFixed(2)} KM</span>
@@ -139,9 +147,13 @@ const RunTable = ({
           </>
         )}
       </div>
-      <label className={styles.monthFilter}>
-        <span>月份</span>
-        <select value={month} onChange={(e) => onMonthChange(e.target.value)}>
+      <div className={styles.monthFilter}>
+        <span aria-hidden="true">月份</span>
+        <select
+          aria-label="月份"
+          value={month}
+          onChange={(e) => onMonthChange(e.target.value)}
+        >
           <option value="all">全部</option>
           {Array.from({ length: 12 }, (_, index) => {
             const monthValue = String(index + 1).padStart(2, '0');
@@ -152,7 +164,7 @@ const RunTable = ({
             );
           })}
         </select>
-      </label>
+      </div>
       <div className={styles.tableScroll}>
         <table className={styles.runTable} cellSpacing="0" cellPadding="0">
           <thead>

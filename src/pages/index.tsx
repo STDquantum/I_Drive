@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import React, { useReducer } from 'react';
-import { useHref, useSearchParams } from 'react-router-dom';
+import { Link, useHref, useSearchParams } from 'react-router-dom';
 import { Analytics } from '@vercel/analytics/react';
 import Layout from '@/components/Layout';
 import LocationStat from '@/components/LocationStat';
@@ -9,7 +9,7 @@ import RunTable from '@/components/RunTable';
 import SVGStat from '@/components/SVGStat';
 import YearsStat from '@/components/YearsStat';
 import useActivities from '@/hooks/useActivities';
-import useSiteMetadata from '@/hooks/useSiteMetadata';
+import { playbackHref } from '@/utils/routePlayback';
 import {
   Activity,
   IViewState,
@@ -30,8 +30,8 @@ const SHOW_LOCATION_STAT = 'SHOW_LOCATION_STAT';
 const SHOW_YEARS_STAT = 'SHOW_YEARS_STAT';
 const ALL_MONTHS = 'all';
 
-const ActivityShare = ({ runId }: { runId: number }) => {
-  const href = useHref(`/?activity=${runId}`);
+const ActivityActions = ({ run }: { run: Activity }) => {
+  const href = useHref(`/?activity=${run.run_id}`);
   const url = new URL(href, window.location.href).href;
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'manual'>(
     'idle'
@@ -55,6 +55,14 @@ const ActivityShare = ({ runId }: { runId: number }) => {
       >
         复制路线链接
       </button>
+      {run.summary_polyline && (
+        <Link
+          to={playbackHref([run.run_id])}
+          className="rounded bg-neutral-700 px-3 py-1 text-[#e0ed5e]"
+        >
+          回放这条轨迹
+        </Link>
+      )}
       {copyStatus === 'copied' && <span role="status">已复制</span>}
       {copyStatus === 'manual' && (
         <input
@@ -80,7 +88,6 @@ const reducer = (state: any, action: { type: any }) => {
   }
 };
 const Index = () => {
-  const { siteTitle } = useSiteMetadata();
   const { activities, thisYear } = useActivities();
   const [searchParams] = useSearchParams();
   const sharedRunId = searchParams.get('activity');
@@ -125,7 +132,19 @@ const Index = () => {
       features: fullGeoData.features.slice(0, visibleCount),
     };
   }, [focusedRuns, fullGeoData, showAllAfterFocus, visibleCount]);
-  const bounds = useMemo(() => getBoundsForGeoData(fullGeoData), [fullGeoData]);
+  const [mapSize, setMapSize] = useState({ width: 800, height: 600 });
+  const bounds = useMemo(
+    () => getBoundsForGeoData(fullGeoData, mapSize),
+    [fullGeoData, mapSize]
+  );
+  const updateMapSize = (width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    setMapSize((current) =>
+      current.width === width && current.height === height
+        ? current
+        : { width, height }
+    );
+  };
   const [viewState, setViewState] = useState<IViewState>(bounds);
   const title = focusedRuns.length ? titleForShow(focusedRuns[0]) : filterTitle;
   const shareableRun = focusedRuns.length === 1 ? focusedRuns[0] : undefined;
@@ -316,10 +335,7 @@ const Index = () => {
 
   return (
     <Layout>
-      <div className="w-full lg:w-1/3">
-        <h1 className="my-12 text-5xl font-extrabold italic">
-          <a href="/">{siteTitle}</a>
-        </h1>
+      <div className="w-full min-w-0 lg:w-1/3">
         <button onClick={handleToggle} style={buttonStyle}>
           {state.showLocationStat ? '切换至年份统计' : '切换至地点统计'}
         </button>
@@ -335,16 +351,14 @@ const Index = () => {
       </div>
       <div
         id="route-map"
-        className="w-full lg:w-2/3"
-        style={{
-          marginLeft: '10px',
-        }}
+        className="mt-6 w-full min-w-0 scroll-mt-20 lg:mt-0 lg:w-2/3"
       >
         <RunMap
           title={title}
           viewState={viewState}
           geoData={geoData}
           setViewState={setViewState}
+          onViewportResize={updateMapSize}
           changeYear={changeYear}
           thisYear={year}
           isYearlyView={!focusedRuns.length}
@@ -353,10 +367,7 @@ const Index = () => {
           <p role="status">找不到分享的路线。</p>
         )}
         {shareableRun && (
-          <ActivityShare
-            key={shareableRun.run_id}
-            runId={shareableRun.run_id}
-          />
+          <ActivityActions key={shareableRun.run_id} run={shareableRun} />
         )}
         {year === 'Total' ? (
           <div onClick={handleSvgClick}>

@@ -74,7 +74,7 @@ const formatRunTime = (moving_time: string): string => {
 
 // for scroll to the map
 const scrollToMap = () => {
-  document.getElementById('route-map')?.scrollIntoView({ block: 'start' });
+  document.getElementById('route-map')?.scrollIntoView({ block: 'start', inline: 'nearest' });
 };
 
 const extractCities = (str: string): string[] => {
@@ -409,7 +409,8 @@ export interface IViewState {
 }
 
 const getBoundsForGeoData = (
-  geoData: FeatureCollection<LineString>
+  geoData: FeatureCollection<LineString>,
+  { width, height }: { width: number; height: number }
 ): IViewState => {
   const { features } = geoData;
   let points: Coordinate[] = [];
@@ -433,12 +434,10 @@ const getBoundsForGeoData = (
     [Math.min(...pointsLong), Math.min(...pointsLat)],
     [Math.max(...pointsLong), Math.max(...pointsLat)],
   ];
-  const viewState = new WebMercatorViewport({
-    width: 800,
-    height: 600,
-  }).fitBounds(cornersLongLat, { padding: 200 });
-  let { longitude, latitude, zoom } = viewState;
-  zoom += 0.8; // 调整让缩放大一些
+  const { longitude, latitude, zoom } = new WebMercatorViewport({
+    width,
+    height,
+  }).fitBounds(cornersLongLat, { padding: Math.min(width, height) * 0.18 });
   return { longitude, latitude, zoom };
 };
 

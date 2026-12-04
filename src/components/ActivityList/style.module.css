@@ -1,11 +1,6 @@
-:global(html):has(.activityList) {
-  color-scheme: dark;
-  background-color: rgb(26, 26, 26);
-}
-
 .activityList {
   min-height: 100vh;
-  padding: 20px;
+  padding: 20px var(--page-gutter);
   background-color: rgb(26, 26, 26);
   color: rgb(224, 237, 94);
 }
@@ -72,32 +67,4 @@
   justify-content: center;
   margin-top: 10px;
   color: rgb(204, 204, 204);
-}
-
-.homeLink,
-.studiesLink {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 12px;
-  border: 1px solid #444;
-  border-radius: 5px;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.homeLink {
-  background-color: rgb(224, 237, 94);
-  color: #000;
-}
-
-.homeLink:hover {
-  background-color: rgb(204, 217, 74);
-}
-
-.studiesLink {
-  background-color: rgb(36, 36, 36);
-}
-
-.studiesLink:hover {
-  border-color: currentColor;
 }

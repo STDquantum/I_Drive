@@ -17,6 +17,11 @@ const COLORS = [
   '#93c5fd',
 ];
 
+const SELECTION_COLUMNS = [
+  { id: 'shown', label: '显示' },
+  { id: 'played', label: '播放' },
+] as const;
+
 const updateSelection = (
   previous: Set<number>,
   id: number,
@@ -30,16 +35,24 @@ const updateSelection = (
 
 export default function PlaybackPanel({
   activities,
-  selectedActivity,
+  selectedActivities,
   selectedTrip,
 }: {
   activities: Activity[];
-  selectedActivity?: Activity;
+  selectedActivities: Activity[];
   selectedTrip?: CampusTrip;
 }) {
-  const [year, setYear] = useState(
-    selectedActivity?.start_date_local.slice(0, 4) || 'all'
-  );
+  const selectedActivity =
+    selectedActivities.length === 1 ? selectedActivities[0] : undefined;
+  const [year, setYear] = useState(() => {
+    const firstYear = selectedActivities[0]?.start_date_local.slice(0, 4);
+    return firstYear &&
+      selectedActivities.every((run) =>
+        run.start_date_local.startsWith(firstYear)
+      )
+      ? firstYear
+      : 'all';
+  });
   const [month, setMonth] = useState('all');
   const eligible = useMemo(
     () =>
@@ -72,8 +85,12 @@ export default function PlaybackPanel({
   );
 
   const [selection, setSelection] = useState(() => {
-    const first = selectedActivity ?? eligible[0];
-    const ids = first && byId.has(first.run_id) ? [first.run_id] : [];
+    const initial = selectedActivities.length
+      ? selectedActivities
+      : eligible.slice(0, 1);
+    const ids = initial
+      .map(({ run_id }) => run_id)
+      .filter((id) => byId.has(id));
     return { shown: new Set(ids), played: new Set(ids) };
   });
   const selectActivity = (
@@ -253,18 +270,15 @@ export default function PlaybackPanel({
                 <th scope="col" className="px-3 py-1.5 text-left font-medium">
                   轨迹
                 </th>
-                <th
-                  scope="col"
-                  className="w-14 px-2 py-1.5 text-center font-medium"
-                >
-                  显示
-                </th>
-                <th
-                  scope="col"
-                  className="w-14 px-2 py-1.5 text-center font-medium"
-                >
-                  播放
-                </th>
+                {SELECTION_COLUMNS.map(({ id, label }) => (
+                  <th
+                    key={id}
+                    scope="col"
+                    className="w-14 px-2 py-1.5 text-center font-medium"
+                  >
+                    {label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -276,7 +290,7 @@ export default function PlaybackPanel({
                   .slice(0, 16)
                   .replace('T', ' ');
                 return (
-                  <tr key={id}>
+                  <tr key={id} className="h-11">
                     <th
                       scope="row"
                       className="px-3 py-1.5 text-left font-normal"
@@ -291,26 +305,21 @@ export default function PlaybackPanel({
                         {date} · {(activity.distance / 1000).toFixed(1)} km
                       </span>
                     </th>
-                    <td className="px-2 text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={'显示 ' + title + ' ' + date}
-                        checked={selection.shown.has(id)}
-                        onChange={(event) =>
-                          selectActivity(id, 'shown', event.target.checked)
-                        }
-                      />
-                    </td>
-                    <td className="px-2 text-center">
-                      <input
-                        type="checkbox"
-                        aria-label={'播放 ' + title + ' ' + date}
-                        checked={selection.played.has(id)}
-                        onChange={(event) =>
-                          selectActivity(id, 'played', event.target.checked)
-                        }
-                      />
-                    </td>
+                    {SELECTION_COLUMNS.map(({ id: column, label }) => (
+                      <td key={column} className="relative min-w-[48px] p-0">
+                        <label className="absolute inset-0 flex cursor-pointer items-center justify-center focus-within:bg-neutral-800 hover:bg-neutral-800">
+                          <input
+                            type="checkbox"
+                            className="size-4 cursor-pointer"
+                            aria-label={label + ' ' + title + ' ' + date}
+                            checked={selection[column].has(id)}
+                            onChange={(event) =>
+                              selectActivity(id, column, event.target.checked)
+                            }
+                          />
+                        </label>
+                      </td>
+                    ))}
                   </tr>
                 );
               })}

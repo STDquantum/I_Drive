@@ -2,6 +2,7 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { HashRouter, Routes, Route } from 'react-router-dom';
 import { HelmetProvider } from 'react-helmet-async';
+import Layout from '@/components/Layout';
 import Index from './pages';
 import NotFound from './pages/404';
 import HomePage from '@/pages/total';
@@ -19,9 +20,20 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route
             path="/route-studies"
             element={
-              <Suspense fallback={<p role="status">正在读取轨迹…</p>}>
-                <RouteStudies />
-              </Suspense>
+              <Layout>
+                <Suspense
+                  fallback={
+                    <p
+                      role="status"
+                      className="mx-auto w-full max-w-6xl text-sm text-neutral-300"
+                    >
+                      正在读取轨迹…
+                    </p>
+                  }
+                >
+                  <RouteStudies />
+                </Suspense>
+              </Layout>
             }
           />
           <Route path="*" element={<NotFound />} />

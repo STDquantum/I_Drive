@@ -10,8 +10,37 @@
   position: absolute;
   top: 10px;
   left: 10px;
-  margin: 0 auto;
-  padding-right: 70px;
+  right: 70px;
+}
+
+.yearPicker {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .buttons {
+    display: none;
+  }
+
+  .yearPicker {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border: 1px solid #444;
+    border-radius: 5px;
+    background-color: #242424;
+    color: #d4d4d4;
+  }
+
+  .yearPicker select {
+    padding: 3px 4px;
+    background-color: #242424;
+    color: rgb(224, 237, 94);
+  }
 }
 
 .button {
@@ -30,12 +59,11 @@
 }
 
 .runTitle {
-  height: 29px;
-  width: 710px;
   position: absolute;
-  bottom: 0px;
+  bottom: 8px;
   left: 20px;
-  cursor: pointer;
+  right: 48px;
+  pointer-events: none;
   color: rgb(224, 237, 94);
 }
 

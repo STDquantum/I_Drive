@@ -469,13 +469,13 @@ const CommutePanel = ({
             onClear={() => setCheckedTrips(new Set())}
           />
           <div className="max-h-80 overflow-auto">
-            <table className="w-full min-w-[445px] text-left text-sm">
+            <table className="w-full min-w-[445px] border-separate border-spacing-0 text-left text-sm">
               <caption className="px-4 py-3 text-left font-semibold">
                 {selectedCorridor
                   ? '走廊 ' + (activeIndex + 1)
                   : '通勤片段记录'}
               </caption>
-              <thead className="sticky top-0 border-y border-slate-700 bg-slate-900 text-xs text-slate-300">
+              <thead className="sticky -top-px z-10 bg-slate-900 text-xs text-slate-300 [&>tr>th]:border-b [&>tr>th]:border-slate-700">
                 <tr>
                   <th scope="col" className="px-3 py-2">
                     选择
@@ -494,7 +494,7 @@ const CommutePanel = ({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="[&>tr+tr>td]:border-t [&>tr+tr>td]:border-slate-800">
                 {shownTrips.map((trip) => (
                   <tr key={trip.id}>
                     <td className="px-3 py-2">

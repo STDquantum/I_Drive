@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { Link } from 'react-router-dom';
 import activities from '@/static/activities.json';
 import styles from './style.module.css';
 import {ACTIVITY_TOTAL, ACTIVITY_TYPES} from "@/utils/const";
@@ -214,8 +213,6 @@ const ActivityList: React.FC = () => {
     return (
         <div className={styles.activityList}>
             <div className={styles.filterContainer}>
-                <Link to="/" className={styles.homeLink}>返回主站</Link>
-                <Link to="/route-studies" className={styles.studiesLink}>轨迹分析</Link>
                 <select onChange={(e) => setActivityType(e.target.value)} value={activityType}>
                     <option value="run">{ACTIVITY_TYPES.RUN_GENERIC_TITLE}</option>
                     <option value="ride">{ACTIVITY_TYPES.CYCLING_TITLE}</option>

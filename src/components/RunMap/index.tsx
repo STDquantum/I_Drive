@@ -35,6 +35,7 @@ interface IRunMapProps {
   title: string;
   viewState: IViewState;
   setViewState: (_viewState: IViewState) => void;
+  onViewportResize: (_width: number, _height: number) => void;
   changeYear: (_year: string) => void;
   geoData: FeatureCollection<RPGeometry>;
   thisYear: string;
@@ -45,6 +46,7 @@ const RunMap = ({
   title,
   viewState,
   setViewState,
+  onViewportResize,
   changeYear,
   geoData,
   thisYear,
@@ -145,6 +147,10 @@ const RunMap = ({
     <Map
       {...viewState}
       onMove={onMove}
+      onResize={({ target }) => {
+        const { clientWidth, clientHeight } = target.getContainer();
+        onViewportResize(clientWidth, clientHeight);
+      }}
       style={style}
       mapStyle="https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json"
       ref={mapRefCallback}

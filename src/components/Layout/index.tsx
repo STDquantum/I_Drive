@@ -21,7 +21,9 @@ const Layout = ({ children }: React.PropsWithChildren) => {
         />
       </Helmet>
       <Header />
-      <div className="mb-16 p-4 lg:flex lg:p-16">{children}</div>
+      <div className={`${styles.content} mb-16 py-4 lg:flex lg:gap-6 lg:py-16`}>
+        {children}
+      </div>
     </>
   );
 };

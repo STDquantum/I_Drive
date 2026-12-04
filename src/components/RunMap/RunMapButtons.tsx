@@ -13,21 +13,36 @@ const RunMapButtons = ({
   yearsButtons.push('Total');
 
   return (
-    <ul className={styles.buttons}>
-      {yearsButtons.map((year) => (
-        <li
-          key={`${year}button`}
-          className={
-            styles.button + ` ${year === thisYear ? styles.selected : ''}`
-          }
-          onClick={() => {
-            changeYear(year);
-          }}
+    <>
+      <label className={styles.yearPicker}>
+        年份
+        <select
+          value={thisYear}
+          onChange={(event) => changeYear(event.target.value)}
         >
-          {year}
-        </li>
-      ))}
-    </ul>
+          {yearsButtons.map((year) => (
+            <option key={year} value={year}>
+              {year === 'Total' ? '全部年份' : year}
+            </option>
+          ))}
+        </select>
+      </label>
+      <ul className={styles.buttons}>
+        {yearsButtons.map((year) => (
+          <li
+            key={`${year}button`}
+            className={
+              styles.button + ` ${year === thisYear ? styles.selected : ''}`
+            }
+            onClick={() => {
+              changeYear(year);
+            }}
+          >
+            {year}
+          </li>
+        ))}
+      </ul>
+    </>
   );
 };
 
