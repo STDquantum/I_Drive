@@ -2,21 +2,13 @@ import type { Coordinate } from './utils';
 
 const EARTH_RADIUS_METERS = 6371008.8;
 const DEG_TO_RAD = Math.PI / 180;
-const TRACK_WIDTH = 800;
-const TRACK_HEIGHT = 360;
-const TRACK_PADDING = 26;
-
 export const PLAYBACK_VIEW_BOX = '0 0 800 360';
-
-type ScreenPoint = [number, number];
+export const PLAYBACK_CHUNK_SEGMENTS = 128;
 
 export interface PlaybackRoute {
   coordinates: Coordinate[];
-  points: ScreenPoint[];
   distances: number[];
   length: number;
-  line: string;
-  vertexEnds: number[];
   distanceAtPoint: number[];
 }
 
@@ -73,41 +65,10 @@ export const buildPlaybackRoute = (
       Math.max(-85, Math.min(85, lat)),
     ]
   );
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const projected = coordinates.map(([lon, lat]) => {
-    const x = (lon - anchor) * DEG_TO_RAD;
-    const y = mercatorLatitude(lat);
-    minX = Math.min(x, minX);
-    minY = Math.min(y, minY);
-    maxX = Math.max(x, maxX);
-    maxY = Math.max(y, maxY);
-    return [x, y];
-  });
-  const scale = Math.min(
-    (TRACK_WIDTH - 2 * TRACK_PADDING) / (maxX - minX || 1e-9),
-    (TRACK_HEIGHT - 2 * TRACK_PADDING) / (maxY - minY || 1e-9)
-  );
-  const points = projected.map(
-    ([x, y]): ScreenPoint => [
-      Number((TRACK_WIDTH / 2 + (x - (minX + maxX) / 2) * scale).toFixed(3)),
-      Number((TRACK_HEIGHT / 2 - (y - (minY + maxY) / 2) * scale).toFixed(3)),
-    ]
-  );
-  let line = '';
-  const vertexEnds = points.map(([x, y], index) => {
-    line += (index === 0 ? 'M' : ' L') + x + ' ' + y;
-    return line.length;
-  });
   return {
     coordinates,
-    points,
     distances,
     length,
-    line,
-    vertexEnds,
     distanceAtPoint,
   };
 };
@@ -168,36 +129,26 @@ export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   const progress = Math.max(0, Math.min(distance, route.length));
   if (progress <= 0) {
     return {
-      position: route.points[0],
       coordinate: route.coordinates[0],
       completeVertices: 0,
-      line: '',
     };
   }
   if (progress >= route.length) {
     return {
-      position: route.points.at(-1)!,
       coordinate: route.coordinates.at(-1)!,
       completeVertices: route.coordinates.length,
-      line: route.line,
     };
   }
   let lower = 0;
-  let upper = route.points.length - 1;
+  let upper = route.coordinates.length - 1;
   while (upper - lower > 1) {
     const middle = Math.floor((upper + lower) / 2);
     if (route.distances[middle] < progress) lower = middle;
     else upper = middle;
   }
 
-  const from = route.points[lower];
-  const to = route.points[upper];
   const length = route.distances[upper] - route.distances[lower];
   const fraction = length ? (progress - route.distances[lower]) / length : 0;
-  const position: ScreenPoint = [
-    Number((from[0] + (to[0] - from[0]) * fraction).toFixed(3)),
-    Number((from[1] + (to[1] - from[1]) * fraction).toFixed(3)),
-  ];
   const [startLongitude, startLatitude] = route.coordinates[lower];
   const [endLongitude, endLatitude] = route.coordinates[upper];
   const startY = mercatorLatitude(startLatitude);
@@ -207,11 +158,32 @@ export const playbackFrame = (route: PlaybackRoute, distance: number) => {
       Math.sinh(startY + (mercatorLatitude(endLatitude) - startY) * fraction)
     ) / DEG_TO_RAD,
   ];
-  // End the actual SVG geometry at the same point as the marker.
   return {
-    position,
     coordinate,
     completeVertices: lower + 1,
-    line: `${route.line.slice(0, route.vertexEnds[lower])} L${position[0]} ${position[1]}`,
   };
+};
+
+export const playbackChunkCount = (coordinates: Coordinate[]) =>
+  Math.ceil((coordinates.length - 1) / PLAYBACK_CHUNK_SEGMENTS);
+
+export const playbackChunkProgress = (
+  route: PlaybackRoute,
+  frame: ReturnType<typeof playbackFrame>
+) => {
+  const { coordinates } = route;
+  if (frame.completeVertices >= coordinates.length)
+    return { completed: playbackChunkCount(coordinates), tail: [] };
+
+  const completed = Math.floor(
+    Math.max(0, frame.completeVertices - 1) / PLAYBACK_CHUNK_SEGMENTS
+  );
+  const tail = [
+    ...coordinates.slice(
+      completed * PLAYBACK_CHUNK_SEGMENTS,
+      frame.completeVertices
+    ),
+    frame.coordinate,
+  ];
+  return { completed, tail };
 };

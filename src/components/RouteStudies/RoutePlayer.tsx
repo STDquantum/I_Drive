@@ -29,11 +29,9 @@ export type PlaybackTrack = {
   clip?: { first: number; last: number; fraction: number };
 };
 
-export type ActivePlaybackFrame = {
+export type PlayableTrack = {
   track: PlaybackTrack;
   route: PlaybackRoute;
-  frame: ReturnType<typeof playbackFrame>;
-  current: boolean;
 };
 
 const formatElapsed = (milliseconds: number) => {
@@ -56,7 +54,7 @@ const RoutePlayer = ({
   profiles,
 }: {
   shown: PlaybackTrack[];
-  playing: { track: PlaybackTrack; route: PlaybackRoute }[];
+  playing: PlayableTrack[];
   selection: ReadonlySet<number>;
   profiles: ReadonlyMap<number, number[] | null>;
 }) => {
@@ -171,6 +169,22 @@ const RoutePlayer = ({
     return () => cancelAnimationFrame(animation);
   }, [duration, isPlaying, speed, waiting]);
 
+  const nextIndex = tracks.findIndex(({ end }) => elapsed < end);
+  const activeIndex = nextIndex < 0 ? tracks.length - 1 : nextIndex;
+  const activeTrack = tracks[activeIndex];
+  const distance = activeTrack
+    ? distanceAtPlaybackElapsed(
+        activeTrack.route,
+        activeTrack.timeline,
+        elapsed - activeTrack.start,
+        activeTrack.duration
+      )
+    : 0;
+  const frame = useMemo(
+    () => activeTrack && playbackFrame(activeTrack.route, distance),
+    [activeTrack, distance]
+  );
+
   if (!shown.length)
     return (
       <p className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-400">
@@ -178,7 +192,6 @@ const RoutePlayer = ({
       </p>
     );
 
-  const activeTrack = tracks.find(({ end }) => elapsed < end) ?? tracks.at(-1);
   const viewMode = view === 'follow' && !activeTrack ? 'single' : view;
   const focus =
     (viewMode === 'single'
@@ -186,22 +199,6 @@ const RoutePlayer = ({
       : undefined) ??
     activeTrack?.track ??
     shown[0];
-  const frames = tracks
-    .filter(({ start }) => start <= elapsed)
-    .map(({ track, route, timeline, start, duration: trackDuration }) => ({
-      track,
-      route,
-      current: track === activeTrack?.track,
-      frame: playbackFrame(
-        route,
-        distanceAtPlaybackElapsed(
-          route,
-          timeline,
-          elapsed - start,
-          trackDuration
-        )
-      ),
-    }));
   const percent = duration
     ? Math.min(100, Math.floor((elapsed / duration) * 100))
     : 0;
@@ -257,7 +254,9 @@ const RoutePlayer = ({
         <PlaybackStreetMap
           shown={shown}
           focus={focus}
-          frames={frames}
+          tracks={tracks}
+          activeIndex={activeIndex}
+          frame={frame}
           view={viewMode}
         />
         <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-800 px-3 py-2 text-xs text-neutral-400">

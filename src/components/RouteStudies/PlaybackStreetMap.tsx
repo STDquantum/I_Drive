@@ -1,9 +1,14 @@
-import { useMemo } from 'react';
-import { Layer, Source } from 'react-map-gl/maplibre';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { Layer, Source, useMap, type MapRef } from 'react-map-gl/maplibre';
 import type { FeatureCollection, LineString, Point } from 'geojson';
-import { PLAYBACK_VIEW_BOX } from '@/utils/routePlayback';
+import {
+  PLAYBACK_CHUNK_SEGMENTS,
+  PLAYBACK_VIEW_BOX,
+  playbackChunkProgress,
+  type playbackFrame,
+} from '@/utils/routePlayback';
 import type { Coordinate } from '@/utils/utils';
-import type { ActivePlaybackFrame, PlaybackTrack } from './RoutePlayer';
+import type { PlayableTrack, PlaybackTrack } from './RoutePlayer';
 import RouteStudyMap, { studyBounds, type StudyBounds } from './RouteStudyMap';
 
 const mercatorY = (latitude: number) =>
@@ -11,16 +16,84 @@ const mercatorY = (latitude: number) =>
 
 const START_COLOR = '#a3e635';
 const END_COLOR = '#fb7185';
+const CHUNK_SOURCE = 'playback-chunks';
+
+const PlaybackChunks = ({
+  data,
+  completed,
+}: {
+  data: FeatureCollection<LineString>;
+  completed: number;
+}) => {
+  const { current: map } = useMap();
+  const applied = useRef<{
+    source: ReturnType<MapRef['getSource']>;
+    count: number;
+  }>();
+
+  useLayoutEffect(() => {
+    if (!map) return;
+    const update = () => {
+      const source = map.getSource(CHUNK_SOURCE);
+      if (!source) return;
+      const previous = applied.current;
+      const count = previous?.source === source ? previous.count : 0;
+      for (
+        let id = Math.min(count, completed);
+        id < Math.max(count, completed);
+        id++
+      )
+        map.setFeatureState(
+          { source: CHUNK_SOURCE, id },
+          { played: id < completed }
+        );
+      applied.current = { source, count: completed };
+    };
+
+    const onSourceData = ({ sourceId }: { sourceId?: string }) => {
+      if (sourceId === CHUNK_SOURCE) update();
+    };
+    update();
+    map.on('sourcedata', onSourceData);
+    return () => {
+      map.off('sourcedata', onSourceData);
+    };
+  }, [completed, map]);
+
+  return (
+    <Source id={CHUNK_SOURCE} type="geojson" data={data}>
+      <Layer
+        id="playback-chunk-lines"
+        type="line"
+        layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+        paint={{
+          'line-color': ['get', 'color'],
+          'line-width': 4,
+          'line-opacity': [
+            'case',
+            ['boolean', ['feature-state', 'played'], false],
+            1,
+            0,
+          ],
+        }}
+      />
+    </Source>
+  );
+};
 
 const PlaybackSketch = ({
   baseline,
   played,
+  chunks,
+  completed,
   endpoints,
   bounds,
   follow,
 }: {
   baseline: FeatureCollection<LineString>;
   played: FeatureCollection<LineString | Point>;
+  chunks: FeatureCollection<LineString>;
+  completed: number;
   endpoints: FeatureCollection<Point>;
   bounds: StudyBounds;
   follow?: Coordinate;
@@ -58,33 +131,35 @@ const PlaybackSketch = ({
             strokeWidth={2.5}
           />
         ))}
-        {[...endpoints.features, ...played.features].map(
-          ({ geometry, properties, id }) => {
-            if (geometry.type === 'LineString')
-              return (
-                <polyline
-                  key={id}
-                  points={geometry.coordinates
-                    .map((point) => project(point).join(','))
-                    .join(' ')}
-                  stroke={properties?.color}
-                  strokeWidth={4}
-                />
-              );
-            const [x, y] = project(geometry.coordinates);
+        {[
+          ...endpoints.features,
+          ...chunks.features.slice(0, completed),
+          ...played.features,
+        ].map(({ geometry, properties, id }) => {
+          if (geometry.type === 'LineString')
             return (
-              <circle
+              <polyline
                 key={id}
-                cx={x}
-                cy={y}
-                r={5}
-                fill={properties?.color}
-                stroke="#0f172a"
-                strokeWidth={2}
+                points={geometry.coordinates
+                  .map((point) => project(point).join(','))
+                  .join(' ')}
+                stroke={properties?.color}
+                strokeWidth={4}
               />
             );
-          }
-        )}
+          const [x, y] = project(geometry.coordinates);
+          return (
+            <circle
+              key={id}
+              cx={x}
+              cy={y}
+              r={5}
+              fill={properties?.color}
+              stroke="#0f172a"
+              strokeWidth={2}
+            />
+          );
+        })}
       </g>
     </svg>
   );
@@ -93,12 +168,16 @@ const PlaybackSketch = ({
 const PlaybackStreetMap = ({
   shown,
   focus,
-  frames,
+  tracks,
+  activeIndex,
+  frame,
   view,
 }: {
   shown: PlaybackTrack[];
   focus: PlaybackTrack;
-  frames: ActivePlaybackFrame[];
+  tracks: PlayableTrack[];
+  activeIndex: number;
+  frame?: ReturnType<typeof playbackFrame>;
   view: string;
 }) => {
   const baseline = useMemo<FeatureCollection<LineString>>(
@@ -130,7 +209,7 @@ const PlaybackStreetMap = ({
       features: [focus.coordinates[0], focus.coordinates.at(-1)!].map(
         (coordinates, index) => ({
           type: 'Feature',
-          id: index,
+          id: 'endpoint-' + index,
           properties: { color: index === 0 ? START_COLOR : END_COLOR },
           geometry: { type: 'Point', coordinates },
         })
@@ -138,51 +217,63 @@ const PlaybackStreetMap = ({
     }),
     [focus]
   );
-  const focusId = focus.activity.run_id;
-  const follow =
-    view === 'follow'
-      ? frames.find(({ track }) => track.activity.run_id === focusId)?.frame
-          .coordinate
-      : undefined;
-  const played: FeatureCollection<LineString | Point> = {
-    type: 'FeatureCollection',
-    features: frames.flatMap(({ track, route, frame, current }) => {
-      const id = track.activity.run_id;
-      const properties = { color: track.color };
-      const visible =
-        frame.completeVertices >= route.coordinates.length
-          ? route.coordinates
-          : [
-              ...route.coordinates.slice(0, frame.completeVertices),
-              frame.coordinate,
-            ];
-      return [
-        ...(visible.length > 1
-          ? [
-              {
-                type: 'Feature' as const,
-                id: 'line-' + id,
-                properties,
-                geometry: { type: 'LineString' as const, coordinates: visible },
-              },
-            ]
-          : []),
-        ...(current
-          ? [
-              {
-                type: 'Feature' as const,
-                id: 'dot-' + id,
-                properties,
-                geometry: {
-                  type: 'Point' as const,
-                  coordinates: frame.coordinate,
-                },
-              },
-            ]
-          : []),
-      ];
-    }),
-  };
+  const { chunks, offsets } = useMemo(() => {
+    const chunks: FeatureCollection<LineString> = {
+      type: 'FeatureCollection',
+      features: [],
+    };
+    const offsets = tracks.map(({ track, route }) => {
+      const first = chunks.features.length;
+      for (
+        let start = 0;
+        start < route.coordinates.length - 1;
+        start += PLAYBACK_CHUNK_SEGMENTS
+      ) {
+        chunks.features.push({
+          type: 'Feature',
+          id: chunks.features.length,
+          properties: { color: track.color },
+          geometry: {
+            type: 'LineString',
+            coordinates: route.coordinates.slice(
+              start,
+              start + PLAYBACK_CHUNK_SEGMENTS + 1
+            ),
+          },
+        });
+      }
+      return first;
+    });
+    return { chunks, offsets };
+  }, [tracks]);
+
+  const active = tracks[activeIndex];
+  const { played, completed } = useMemo(() => {
+    const played: FeatureCollection<LineString | Point> = {
+      type: 'FeatureCollection',
+      features: [],
+    };
+    if (!active || !frame) return { played, completed: 0 };
+
+    const { completed, tail } = playbackChunkProgress(active.route, frame);
+    const properties = { color: active.track.color };
+    if (tail.length > 1)
+      played.features.push({
+        type: 'Feature',
+        id: 'line',
+        properties,
+        geometry: { type: 'LineString', coordinates: tail },
+      });
+    // The marker and line tip share one small source update, including on seeks.
+    played.features.push({
+      type: 'Feature',
+      id: 'dot',
+      properties,
+      geometry: { type: 'Point', coordinates: frame.coordinate },
+    });
+    return { played, completed: offsets[activeIndex] + completed };
+  }, [active, activeIndex, frame, offsets]);
+  const follow = view === 'follow' ? frame?.coordinate : undefined;
 
   return (
     <RouteStudyMap
@@ -193,6 +284,8 @@ const PlaybackStreetMap = ({
         <PlaybackSketch
           baseline={baseline}
           played={played}
+          chunks={chunks}
+          completed={completed}
           endpoints={endpoints}
           bounds={bounds}
           follow={follow}
@@ -223,6 +316,7 @@ const PlaybackStreetMap = ({
           }}
         />
       </Source>
+      <PlaybackChunks data={chunks} completed={completed} />
       <Source id="playback-progress" type="geojson" data={played}>
         <Layer
           id="playback-progress-line"
