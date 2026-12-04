@@ -1,6 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import CampusStreetPanel from './CampusStreetPanel';
+import CommuteStreetMap, { type CommuteMapTrace } from './CommuteStreetMap';
+import streets from '@/static/campus-streets.json';
 import {
   CAMPUSES,
   CAMPUS_BUFFER_OPTIONS,
@@ -33,13 +35,7 @@ const pathData = (
     })
     .join(' ');
 
-const CommuteMap = ({
-  traces,
-  selected,
-}: {
-  traces: CampusTrip[];
-  selected: number | null;
-}) => {
+const CommuteDiagram = ({ traces }: { traces: CommuteMapTrace[] }) => {
   const viewWidth = 640;
   const viewHeight = 385;
   const pad = 58;
@@ -48,8 +44,8 @@ const CommuteMap = ({
   let maxX = Math.max(...boundary.map(([x]) => x));
   let minY = Math.min(...boundary.map(([, y]) => y));
   let maxY = Math.max(...boundary.map(([, y]) => y));
-  traces.forEach(({ segments }) =>
-    segments.forEach((segment) =>
+  traces.forEach(({ trip }) =>
+    trip.segments.forEach((segment) =>
       segment.forEach(([x, y]) => {
         minX = Math.min(x, minX);
         maxX = Math.max(x, maxX);
@@ -78,6 +74,14 @@ const CommuteMap = ({
       className="block w-full"
     >
       <rect width={viewWidth} height={viewHeight} fill="#101619" />
+      <path
+        d={streets
+          .map(({ points }) => pathData(points as Coordinate[], project))
+          .join(' ')}
+        fill="none"
+        stroke="#506070"
+        strokeWidth={1.2}
+      />
       {Array.from({ length: 12 }, (_, i) => (
         <line
           key={'x' + i}
@@ -108,13 +112,14 @@ const CommuteMap = ({
           strokeWidth={1.25}
         />
       ))}
-      {traces.map(({ segments, id }, index) => (
+      {traces.map(({ trip, color }) => (
         <path
-          key={id}
-          d={segments.map((segment) => pathData(segment, project)).join(' ')}
-          stroke={ACCENTS[index]}
-          strokeWidth={index === selected ? 4 : 2.5}
-          strokeOpacity={selected === null || index === selected ? 0.92 : 0.28}
+          key={trip.id}
+          d={trip.segments
+            .map((segment) => pathData(segment, project))
+            .join(' ')}
+          stroke={color}
+          strokeWidth={3}
           strokeLinejoin="round"
           strokeLinecap="round"
           fill="none"
@@ -152,7 +157,7 @@ const CommuteMap = ({
         ↑ 北
       </text>
       <text x={22} y={viewHeight - 18} fill="#a7bac4" fontSize={12}>
-        阴影为校区边界
+        本地街道简图 · 阴影为校区边界
       </text>
     </svg>
   );
@@ -169,6 +174,9 @@ const CommutePanel = ({
   const [direction, setDirection] = useState<'all' | CampusDirection>('all');
   const [buffer, setBuffer] = useState(DEFAULT_CAMPUS_BUFFER);
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
+  const [overlayCorridors, setOverlayCorridors] = useState(false);
+  const [mappedTrip, setMappedTrip] = useState<CampusTrip>();
+  const mapPanel = useRef<HTMLDivElement>(null);
   const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
   const trips = useMemo(
     () => findCampusTrips(activities, { boundaryBuffer: buffer }),
@@ -201,13 +209,26 @@ const CommutePanel = ({
   const repeatedCount = corridors.filter(
     ({ trips }) => trips.length > 1
   ).length;
-  const topCorridors = corridors.slice(0, MAX_CORRIDORS);
+  const topCorridors = useMemo(
+    () => corridors.slice(0, MAX_CORRIDORS),
+    [corridors]
+  );
   const activeIndex = topCorridors.findIndex(
     ({ representative }) => representative.id === selectedTrip
   );
   const selectedCorridor =
     activeIndex >= 0 ? topCorridors[activeIndex] : undefined;
   const shownTrips = selectedCorridor?.trips ?? filtered;
+  const mapTraces = useMemo(() => {
+    if (mappedTrip) return [{ trip: mappedTrip, color: ACCENTS[0] }];
+    const traces = topCorridors.map(({ representative }, index) => ({
+      trip: representative,
+      color: ACCENTS[index],
+    }));
+    return overlayCorridors
+      ? traces
+      : traces.slice(Math.max(activeIndex, 0), Math.max(activeIndex, 0) + 1);
+  }, [activeIndex, mappedTrip, overlayCorridors, topCorridors]);
   const sparseCount = filtered.filter((trip) => trip.transects === null).length;
   const activityCount = new Set(filtered.map((trip) => trip.activity.run_id))
     .size;
@@ -218,6 +239,7 @@ const CommutePanel = ({
 
   const resetSelection = () => {
     setSelectedTrip(null);
+    setMappedTrip(undefined);
     setVisibleCount(TRIPS_PER_PAGE);
   };
 
@@ -293,11 +315,34 @@ const CommutePanel = ({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-          <CommuteMap
-            traces={topCorridors.map(({ representative }) => representative)}
-            selected={activeIndex >= 0 ? activeIndex : null}
+        <div
+          ref={mapPanel}
+          className="self-start overflow-hidden rounded-xl border border-slate-700 bg-slate-950"
+        >
+          <CommuteStreetMap
+            traces={mapTraces}
+            fallback={<CommuteDiagram traces={mapTraces} />}
           />
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700 px-3 py-2 text-xs text-slate-300">
+            <span>
+              {mappedTrip
+                ? `${mappedTrip.activity.start_date_local.slice(0, 10)} · ${DIRECTIONS[mappedTrip.direction]} · 第 ${mappedTrip.part} 段`
+                : mapTraces.length
+                  ? overlayCorridors
+                    ? `叠加 ${mapTraces.length} 条代表轨迹`
+                    : `地图显示 · 走廊 ${Math.max(activeIndex, 0) + 1}`
+                  : '当前范围暂无代表轨迹'}
+            </span>
+            {mappedTrip && (
+              <button
+                type="button"
+                onClick={() => setMappedTrip(undefined)}
+                className="text-sky-200 underline underline-offset-2"
+              >
+                返回代表轨迹
+              </button>
+            )}
+          </div>
         </div>
         <div className="rounded-xl border border-slate-700 bg-slate-900/50 p-4">
           <div className="grid grid-cols-3 gap-2 border-b border-slate-700 pb-4">
@@ -322,9 +367,24 @@ const CommutePanel = ({
               <span className="text-xs text-slate-400">采样较疏</span>
             </div>
           </div>
-          <h3 className="mt-4 text-sm font-semibold">
-            代表轨迹{corridors.length > MAX_CORRIDORS ? ' · 前四组' : ''}
-          </h3>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              代表轨迹{corridors.length > MAX_CORRIDORS ? ' · 前四组' : ''}
+            </h3>
+            {topCorridors.length > 1 && (
+              <label className="flex items-center gap-2 text-xs text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={overlayCorridors && !mappedTrip}
+                  onChange={(event) => {
+                    setMappedTrip(undefined);
+                    setOverlayCorridors(event.target.checked);
+                  }}
+                />
+                叠加比较
+              </label>
+            )}
+          </div>
           {topCorridors.length === 0 ? (
             <p className="mt-3 text-sm text-slate-400">
               当前范围内没有足够密集的走廊记录。可以放宽边界外容差或切换年份。
@@ -338,6 +398,8 @@ const CommutePanel = ({
                       type="button"
                       aria-pressed={activeIndex === index}
                       onClick={() => {
+                        setMappedTrip(undefined);
+                        setOverlayCorridors(false);
                         setSelectedTrip(
                           activeIndex === index ? null : representative.id
                         );
@@ -410,6 +472,19 @@ const CommutePanel = ({
                     )}
                   </td>
                   <td className="px-4 py-2.5">
+                    <button
+                      type="button"
+                      aria-pressed={mappedTrip?.id === trip.id}
+                      className="mr-3 text-sky-200 underline underline-offset-2"
+                      onClick={() => {
+                        setMappedTrip((current) =>
+                          current?.id === trip.id ? undefined : trip
+                        );
+                        mapPanel.current?.scrollIntoView({ block: 'start' });
+                      }}
+                    >
+                      地图
+                    </button>
                     <button
                       type="button"
                       className="mr-3 text-lime-200 underline underline-offset-2"
