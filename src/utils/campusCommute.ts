@@ -14,7 +14,7 @@ export const CAMPUSES = {
   },
 };
 
-export const DEFAULT_CAMPUS_BUFFER = 100;
+export const DEFAULT_CAMPUS_BUFFER = 50;
 export const CAMPUS_BUFFER_OPTIONS: readonly number[] = [0, 50, 100, 200];
 const LEGACY_CAMPUS_RADII = [350, 500, 650, 1000, 1500];
 type CampusScope = { boundaryBuffer: number } | { legacyRadius: number };
