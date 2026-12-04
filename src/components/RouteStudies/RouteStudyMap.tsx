@@ -57,19 +57,43 @@ const RouteStudyMap = ({
   >('loading');
   const ready = status === 'remote' || status === 'local';
   const following = follow !== undefined;
-  const followZoom = useRef<number>();
+  const [followZoom, setFollowZoom] = useState<number>();
 
   useEffect(() => {
     const current = map.current;
     if (!ready || !current) return;
-    if (following) followZoom.current = zoomForFollow(current, bounds);
+    if (following) setFollowZoom(zoomForFollow(current, bounds));
     else current.fitBounds(bounds, fitOptions);
   }, [bounds, following, ready]);
 
   useEffect(() => {
-    if (ready && follow)
-      map.current?.jumpTo({ center: follow, zoom: followZoom.current });
-  }, [bounds, follow, ready]);
+    const current = map.current;
+    if (!ready || !following || !current) return;
+
+    const container = current.getContainer();
+    const zoomAtCenter = (event: WheelEvent) => {
+      event.preventDefault();
+      const { deltaMode, deltaY } = event;
+      const unit =
+        deltaMode === WheelEvent.DOM_DELTA_LINE
+          ? 40
+          : deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? container.clientHeight
+            : 1;
+      setFollowZoom((previous) =>
+        Math.max(
+          current.getMinZoom(),
+          Math.min(
+            current.getMaxZoom(),
+            (previous ?? current.getZoom()) - (deltaY * unit) / 400
+          )
+        )
+      );
+    };
+
+    container.addEventListener('wheel', zoomAtCenter, { passive: false });
+    return () => container.removeEventListener('wheel', zoomAtCenter);
+  }, [following, ready]);
 
   if (status === 'unavailable' || (status === 'local' && !localLayers))
     return fallback;
@@ -84,8 +108,10 @@ const RouteStudyMap = ({
             : 'https://tiles.openfreemap.org/styles/dark'
         }
         initialViewState={{ bounds, fitBoundsOptions: fitOptions }}
+        {...(follow && followZoom !== undefined
+          ? { longitude: follow[0], latitude: follow[1], zoom: followZoom }
+          : {})}
         style={{ width: '100%', height: 'clamp(320px, 48vh, 490px)' }}
-        cooperativeGestures
         dragPan={!following}
         scrollZoom={!following}
         boxZoom={!following}
@@ -95,9 +121,8 @@ const RouteStudyMap = ({
         dragRotate={false}
         touchPitch={false}
         onResize={() => {
-          if (!follow || !map.current || !ready) return;
-          followZoom.current = zoomForFollow(map.current, bounds);
-          map.current.jumpTo({ center: follow, zoom: followZoom.current });
+          if (following && map.current && ready)
+            setFollowZoom(zoomForFollow(map.current, bounds));
         }}
         onLoad={({ target }) => {
           if (target.getLayer('highway_name_other')) {
