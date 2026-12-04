@@ -14,8 +14,6 @@ import RouteStudyMap, { studyBounds, type StudyBounds } from './RouteStudyMap';
 const mercatorY = (latitude: number) =>
   Math.asinh(Math.tan((Math.max(-85, Math.min(85, latitude)) * Math.PI) / 180));
 
-const START_COLOR = '#a3e635';
-const END_COLOR = '#fb7185';
 const CHUNK_SOURCE = 'playback-chunks';
 
 const PlaybackChunks = ({
@@ -86,7 +84,6 @@ const PlaybackSketch = ({
   played,
   chunks,
   completed,
-  endpoints,
   bounds,
   follow,
 }: {
@@ -94,7 +91,6 @@ const PlaybackSketch = ({
   played: FeatureCollection<LineString | Point>;
   chunks: FeatureCollection<LineString>;
   completed: number;
-  endpoints: FeatureCollection<Point>;
   bounds: StudyBounds;
   follow?: Coordinate;
 }) => {
@@ -131,35 +127,33 @@ const PlaybackSketch = ({
             strokeWidth={2.5}
           />
         ))}
-        {[
-          ...endpoints.features,
-          ...chunks.features.slice(0, completed),
-          ...played.features,
-        ].map(({ geometry, properties, id }) => {
-          if (geometry.type === 'LineString')
+        {[...chunks.features.slice(0, completed), ...played.features].map(
+          ({ geometry, properties, id }) => {
+            if (geometry.type === 'LineString')
+              return (
+                <polyline
+                  key={id}
+                  points={geometry.coordinates
+                    .map((point) => project(point).join(','))
+                    .join(' ')}
+                  stroke={properties?.color}
+                  strokeWidth={4}
+                />
+              );
+            const [x, y] = project(geometry.coordinates);
             return (
-              <polyline
+              <circle
                 key={id}
-                points={geometry.coordinates
-                  .map((point) => project(point).join(','))
-                  .join(' ')}
-                stroke={properties?.color}
-                strokeWidth={4}
+                cx={x}
+                cy={y}
+                r={5}
+                fill={properties?.color}
+                stroke="#0f172a"
+                strokeWidth={2}
               />
             );
-          const [x, y] = project(geometry.coordinates);
-          return (
-            <circle
-              key={id}
-              cx={x}
-              cy={y}
-              r={5}
-              fill={properties?.color}
-              stroke="#0f172a"
-              strokeWidth={2}
-            />
-          );
-        })}
+          }
+        )}
       </g>
     </svg>
   );
@@ -203,20 +197,6 @@ const PlaybackStreetMap = ({
   );
   const focusBounds = useMemo(() => studyBounds(focus.coordinates), [focus]);
   const bounds = view === 'all' ? allBounds : focusBounds;
-  const endpoints = useMemo<FeatureCollection<Point>>(
-    () => ({
-      type: 'FeatureCollection',
-      features: [focus.coordinates[0], focus.coordinates.at(-1)!].map(
-        (coordinates, index) => ({
-          type: 'Feature',
-          id: 'endpoint-' + index,
-          properties: { color: index === 0 ? START_COLOR : END_COLOR },
-          geometry: { type: 'Point', coordinates },
-        })
-      ),
-    }),
-    [focus]
-  );
   const { chunks, offsets } = useMemo(() => {
     const chunks: FeatureCollection<LineString> = {
       type: 'FeatureCollection',
@@ -286,7 +266,6 @@ const PlaybackStreetMap = ({
           played={played}
           chunks={chunks}
           completed={completed}
-          endpoints={endpoints}
           bounds={bounds}
           follow={follow}
         />
@@ -301,18 +280,6 @@ const PlaybackStreetMap = ({
             'line-color': ['get', 'color'],
             'line-width': 2.5,
             'line-opacity': 0.55,
-          }}
-        />
-      </Source>
-      <Source id="playback-endpoints" type="geojson" data={endpoints}>
-        <Layer
-          id="playback-endpoint-dots"
-          type="circle"
-          paint={{
-            'circle-color': ['get', 'color'],
-            'circle-radius': 5,
-            'circle-stroke-color': '#0f172a',
-            'circle-stroke-width': 1.5,
           }}
         />
       </Source>

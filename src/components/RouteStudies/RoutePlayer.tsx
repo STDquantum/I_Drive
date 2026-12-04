@@ -259,21 +259,11 @@ const RoutePlayer = ({
           frame={frame}
           view={viewMode}
         />
-        <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-neutral-800 px-3 py-2 text-xs text-neutral-400">
-          <span>
-            <span aria-hidden="true" className="mr-1 text-lime-400">
-              ●
-            </span>
-            视角轨迹起点
-          </span>
-          <span>
-            <span aria-hidden="true" className="mr-1 text-rose-400">
-              ●
-            </span>
-            视角轨迹终点
-          </span>
-          {!!playing.length && <span>圆点为当前轨迹的位置</span>}
-        </div>
+        {frame && (
+          <div className="border-t border-neutral-800 px-3 py-2 text-xs text-neutral-400">
+            圆点为当前轨迹的位置
+          </div>
+        )}
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <button
