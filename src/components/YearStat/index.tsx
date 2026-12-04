@@ -1,11 +1,12 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import Stat from '@/components/Stat';
+import YearSummaryModal from '@/components/YearSummaryModal';
 import useActivities from '@/hooks/useActivities';
 import { formatSpeed } from '@/utils/utils';
 import useHover from '@/hooks/useHover';
 import { yearStats } from '@assets/index';
 import { loadSvgComponent } from '@/utils/svgUtils';
-import { SHOW_ELEVATION_GAIN, SHOW_BPM } from "@/utils/const";
+import { SHOW_ELEVATION_GAIN, SHOW_BPM } from '@/utils/const';
 
 const YearStat = ({
   year,
@@ -15,6 +16,7 @@ const YearStat = ({
   onClick: (_year: string) => void;
 }) => {
   let { activities: runs, years } = useActivities();
+  const [showRecap, setShowRecap] = useState(false);
   // for hover
   const [hovered, eventHandlers] = useHover();
   // lazy Component
@@ -58,29 +60,56 @@ const YearStat = ({
     0
   );
   return (
-    <div
-      className="cursor-pointer"
-      onClick={() => onClick(year)}
-      {...eventHandlers}
-    >
-      <section>
-        <Stat value={year} description=" Journey" />
-        <Stat value={runs.length} description=" Runs" />
-        <Stat value={sumDistance} description=" KM" />
-        {SHOW_ELEVATION_GAIN && <Stat value={sumElevationGain.toFixed(0)} description=" Elevation Gain" />}
-        <Stat value={`${avgSpeed} kph`} description=" Avg Speed" />
-        <Stat value={`${streak} day`} description=" Streak" />
-        {SHOW_BPM && hasHeartRate && (
-          <Stat value={avgHeartRate} description=" Avg Heart Rate" />
+    <>
+      <div
+        className="cursor-pointer"
+        onClick={() => onClick(year)}
+        {...eventHandlers}
+      >
+        <section>
+          <Stat value={year} description=" Journey" />
+          <Stat value={runs.length} description=" Runs" />
+          <Stat value={sumDistance} description=" KM" />
+          {SHOW_ELEVATION_GAIN && (
+            <Stat
+              value={sumElevationGain.toFixed(0)}
+              description=" Elevation Gain"
+            />
+          )}
+          <Stat value={`${avgSpeed} kph`} description=" Avg Speed" />
+          <Stat value={`${streak} day`} description=" Streak" />
+          {SHOW_BPM && hasHeartRate && (
+            <Stat value={avgHeartRate} description=" Avg Heart Rate" />
+          )}
+        </section>
+        {years.includes(year) && (
+          <button
+            type="button"
+            className="my-1 rounded border border-neutral-600 px-2 py-1 text-sm text-neutral-100"
+            aria-label={`查看 ${year} 年度回顾`}
+            onClick={(event) => {
+              event.stopPropagation();
+              setShowRecap(true);
+            }}
+          >
+            年度回顾
+          </button>
         )}
-      </section>
-      {year !== 'Total' && hovered && (
-        <Suspense fallback="loading...">
-          <YearSVG className="my-4 h-4/6 w-4/6 border-0 p-0" />
-        </Suspense>
+        {year !== 'Total' && hovered && (
+          <Suspense fallback="loading...">
+            <YearSVG className="my-4 h-4/6 w-4/6 border-0 p-0" />
+          </Suspense>
+        )}
+        <hr color="red" />
+      </div>
+      {showRecap && (
+        <YearSummaryModal
+          year={year}
+          runs={runs}
+          onClose={() => setShowRecap(false)}
+        />
       )}
-      <hr color="red" />
-    </div>
+    </>
   );
 };
 
