@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   buildPlaybackRoute,
-  playbackPosition,
+  playbackFrame,
   PLAYBACK_VIEW_BOX,
   type PlaybackRoute,
 } from '@/utils/routePlayback';
@@ -81,7 +81,8 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
     return () => cancelAnimationFrame(animation.current);
   }, [isPlaying, route.length, speed]);
 
-  const [x, y] = playbackPosition(route, distance);
+  const frame = playbackFrame(route, distance);
+  const [x, y] = frame.position;
   const [startX, startY] = route.legs[0].points[0];
   const [endX, endY] = route.legs[route.legs.length - 1].points.at(-1)!;
   const percent = Math.round((distance / route.length) * 100);
@@ -102,25 +103,19 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
         >
           <title id={mapTitle}>单条活动轨迹，亮线为已播放路段</title>
           <RouteOutline route={route} />
-          {route.legs.map((leg) => {
-            const painted = Math.min(leg.length, distance - leg.offset);
+          {route.legs.slice(0, frame.legIndex + 1).map((leg, index) => {
+            const line = index === frame.legIndex ? frame.line : leg.line;
             return (
-              painted > 0 && (
+              line && (
                 <path
                   key={leg.offset}
-                  d={leg.line}
-                  pathLength={leg.length}
+                  d={line}
                   fill="none"
                   stroke="#d6e65d"
                   strokeWidth={3.6}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
-                  strokeDasharray={
-                    painted < leg.length
-                      ? painted + ' ' + leg.length
-                      : undefined
-                  }
                 />
               )
             );

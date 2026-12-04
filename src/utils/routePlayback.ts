@@ -16,6 +16,7 @@ interface PlaybackLeg {
   length: number;
   offset: number;
   line: string;
+  vertexEnds: number[];
 }
 
 export interface PlaybackRoute {
@@ -135,20 +136,26 @@ export const buildPlaybackRoute = (
   const legs = rawLegs.map((leg, index) => {
     const points = projected[index].map(
       ([x, y]): ScreenPoint => [
-        TRACK_WIDTH / 2 + (x - (minX + maxX) / 2) * scale,
-        TRACK_HEIGHT / 2 - (y - (minY + maxY) / 2) * scale,
+        Number((TRACK_WIDTH / 2 + (x - (minX + maxX) / 2) * scale).toFixed(3)),
+        Number((TRACK_HEIGHT / 2 - (y - (minY + maxY) / 2) * scale).toFixed(3)),
       ]
     );
-    const line = points
-      .map(
-        ([x, y], pointIndex) =>
-          (pointIndex === 0 ? 'M' : 'L') + x.toFixed(1) + ' ' + y.toFixed(1)
-      )
-      .join(' ');
+    let line = '';
+    const vertexEnds = points.map(([x, y], pointIndex) => {
+      line += `${pointIndex === 0 ? 'M' : ' L'}${x} ${y}`;
+      return line.length;
+    });
     const length = leg.distances[leg.distances.length - 1];
     const offset = routeLength;
     routeLength += length;
-    return { points, distances: leg.distances, length, offset, line };
+    return {
+      points,
+      distances: leg.distances,
+      length,
+      offset,
+      line,
+      vertexEnds,
+    };
   });
 
   return {
@@ -158,16 +165,22 @@ export const buildPlaybackRoute = (
   };
 };
 
-export const playbackPosition = (
-  route: PlaybackRoute,
-  distance: number
-): ScreenPoint => {
+export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   const progress = Math.max(0, Math.min(distance, route.length));
-  const leg =
-    route.legs.find((entry) => entry.offset + entry.length >= progress) ??
-    route.legs[route.legs.length - 1];
+  const legIndex = route.legs.findIndex(
+    (entry) => entry.offset + entry.length >= progress
+  );
+  const leg = route.legs[legIndex];
 
   const inLeg = progress - leg.offset;
+  if (inLeg <= 0) return { legIndex, position: leg.points[0], line: '' };
+  if (progress === leg.offset + leg.length) {
+    return {
+      legIndex,
+      position: leg.points[leg.points.length - 1],
+      line: leg.line,
+    };
+  }
   let lower = 0;
   let upper = leg.points.length - 1;
   while (upper - lower > 1) {
@@ -180,8 +193,14 @@ export const playbackPosition = (
   const to = leg.points[upper];
   const length = leg.distances[upper] - leg.distances[lower];
   const fraction = length ? (inLeg - leg.distances[lower]) / length : 0;
-  return [
-    from[0] + (to[0] - from[0]) * fraction,
-    from[1] + (to[1] - from[1]) * fraction,
+  const position: ScreenPoint = [
+    Number((from[0] + (to[0] - from[0]) * fraction).toFixed(3)),
+    Number((from[1] + (to[1] - from[1]) * fraction).toFixed(3)),
   ];
+  // End the actual SVG geometry at the same point as the marker.
+  return {
+    legIndex,
+    position,
+    line: `${leg.line.slice(0, leg.vertexEnds[lower])} L${position[0]} ${position[1]}`,
+  };
 };
