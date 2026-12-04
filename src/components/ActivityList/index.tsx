@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import activities from '@/static/activities.json';
 import styles from './style.module.css';
 import {ACTIVITY_TOTAL, ACTIVITY_TYPES} from "@/utils/const";
@@ -45,7 +45,6 @@ interface ActivityCardProps {
   summary: DisplaySummary;
   dailyDistances: number[];
   interval: string;
-  activityType: string;
 }
 
 interface ActivityGroups {
@@ -54,7 +53,7 @@ interface ActivityGroups {
 
 type IntervalType = 'year' | 'month' | 'week' | 'day';
 
-const ActivityCard: React.FC<ActivityCardProps> = ({ period, summary, dailyDistances, interval, activityType }) => {
+const ActivityCard: React.FC<ActivityCardProps> = ({ period, summary, dailyDistances, interval }) => {
     const generateLabels = (): number[] => {
         if (interval === 'month') {
             const [year, month] = period.split('-').map(Number);
@@ -139,7 +138,6 @@ const ActivityCard: React.FC<ActivityCardProps> = ({ period, summary, dailyDista
 const ActivityList: React.FC = () => {
     const [interval, setInterval] = useState<IntervalType>('month');
     const [activityType, setActivityType] = useState<string>('run');
-    const navigate = useNavigate();
 
     const toggleInterval = (newInterval: IntervalType): void => {
         setInterval(newInterval);
@@ -163,7 +161,7 @@ const ActivityList: React.FC = () => {
                     key = `${date.getFullYear()}-${(date.getMonth() + 1).toString().padStart(2, '0')}`; // Zero padding
                     index = date.getDate() - 1; // Return current day (0-30)
                     break;
-                case 'week':
+                case 'week': {
                     const currentDate = new Date(date.valueOf());
                     currentDate.setDate(currentDate.getDate() + 4 - (currentDate.getDay() || 7)); // Set to nearest Thursday (ISO weeks defined by Thursday)
                     const yearStart = new Date(currentDate.getFullYear(), 0, 1);
@@ -171,6 +169,7 @@ const ActivityList: React.FC = () => {
                     key = `${currentDate.getFullYear()}-W${weekNum.toString().padStart(2, '0')}`;
                     index = (date.getDay() + 6) % 7; // Return current day (0-6, Monday-Sunday)
                     break;
+                }
                 case 'day':
                     key = date.toLocaleDateString("zh").replaceAll('/', '-'); // Format date as YYYY-MM-DD
                     index = 0; // Return 0
@@ -215,12 +214,8 @@ const ActivityList: React.FC = () => {
     return (
         <div className={styles.activityList}>
             <div className={styles.filterContainer}>
-                <button
-                    className={styles.smallHomeButton}
-                    onClick={() => navigate('/')}
-                >
-                    Home
-                </button>
+                <Link to="/" className={styles.homeLink}>返回主站</Link>
+                <Link to="/route-studies" className={styles.studiesLink}>轨迹分析</Link>
                 <select onChange={(e) => setActivityType(e.target.value)} value={activityType}>
                     <option value="run">{ACTIVITY_TYPES.RUN_GENERIC_TITLE}</option>
                     <option value="ride">{ACTIVITY_TYPES.CYCLING_TITLE}</option>
@@ -265,7 +260,6 @@ const ActivityList: React.FC = () => {
                             }}
                             dailyDistances={summary.dailyDistances}
                             interval={interval}
-                            activityType={activityType}
                         />
                     ))}
             </div>

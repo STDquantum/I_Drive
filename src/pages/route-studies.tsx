@@ -57,12 +57,17 @@ const RouteStudies = () => {
     <Layout>
       <main className="mx-auto w-full max-w-6xl text-neutral-200">
         <header className="border-b border-neutral-700 pb-5">
-          <Link
-            to="/summary"
-            className="text-sm text-neutral-400 hover:text-neutral-100"
-          >
-            ← 活动统计
-          </Link>
+          <nav aria-label="站内导航" className="flex flex-wrap gap-4 text-sm">
+            <Link to="/" className="text-[#e0ed5e] hover:underline">
+              ← 返回主站
+            </Link>
+            <Link
+              to="/summary"
+              className="text-neutral-400 hover:text-neutral-100"
+            >
+              活动统计
+            </Link>
+          </nav>
           <h1 className="mt-4 text-3xl font-bold tracking-tight text-neutral-100 sm:text-4xl">
             轨迹分析
           </h1>
