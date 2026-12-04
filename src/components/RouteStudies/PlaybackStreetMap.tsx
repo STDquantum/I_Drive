@@ -1,33 +1,40 @@
 import { useMemo, type ReactNode } from 'react';
 import { Layer, Source } from 'react-map-gl/maplibre';
-import type { FeatureCollection, MultiLineString, Point } from 'geojson';
+import type { FeatureCollection, LineString, Point } from 'geojson';
 import { type PlaybackRoute, playbackFrame } from '@/utils/routePlayback';
+import type { Coordinate } from '@/utils/utils';
 import RouteStudyMap, { studyBounds } from './RouteStudyMap';
 
 const PlaybackStreetMap = ({
   route,
   frame,
+  references,
   fallback,
 }: {
   route: PlaybackRoute;
   frame: ReturnType<typeof playbackFrame>;
+  references: Coordinate[][];
   fallback: ReactNode;
 }) => {
   const { bounds, baseline, endpoints } = useMemo(() => {
-    const segments = route.legs.map(({ coordinates }) => coordinates);
-    const baseline: FeatureCollection<MultiLineString> = {
+    const baseline: FeatureCollection<LineString> = {
       type: 'FeatureCollection',
       features: [
+        ...references.map((coordinates) => ({
+          type: 'Feature' as const,
+          properties: { reference: true },
+          geometry: { type: 'LineString' as const, coordinates },
+        })),
         {
           type: 'Feature',
-          properties: {},
-          geometry: { type: 'MultiLineString', coordinates: segments },
+          properties: { reference: false },
+          geometry: { type: 'LineString', coordinates: route.coordinates },
         },
       ],
     };
     const endpoints: FeatureCollection<Point> = {
       type: 'FeatureCollection',
-      features: [segments[0][0], segments[segments.length - 1].at(-1)!].map(
+      features: [route.coordinates[0], route.coordinates.at(-1)!].map(
         (coordinates, index) => ({
           type: 'Feature',
           properties: { color: index === 0 ? '#a3e635' : '#fb7185' },
@@ -35,28 +42,33 @@ const PlaybackStreetMap = ({
         })
       ),
     };
-    return { bounds: studyBounds(segments.flat()), baseline, endpoints };
-  }, [route]);
+    return {
+      bounds: studyBounds([...route.coordinates, ...references.flat()]),
+      baseline,
+      endpoints,
+    };
+  }, [references, route]);
 
-  const visible = route.legs
-    .slice(0, frame.legIndex)
-    .map(({ coordinates }) => coordinates);
-  const current = route.legs[frame.legIndex].coordinates;
-  if (frame.completeVertices >= current.length) visible.push(current);
-  else if (frame.completeVertices > 0)
-    visible.push([
-      ...current.slice(0, frame.completeVertices),
-      frame.coordinate,
-    ]);
+  const visible =
+    frame.completeVertices >= route.coordinates.length
+      ? route.coordinates
+      : [
+          ...route.coordinates.slice(0, frame.completeVertices),
+          frame.coordinate,
+        ];
   // Update the highlighted geometry and the marker through one source and one frame.
-  const played: FeatureCollection<MultiLineString | Point> = {
+  const played: FeatureCollection<LineString | Point> = {
     type: 'FeatureCollection',
     features: [
-      {
-        type: 'Feature',
-        properties: {},
-        geometry: { type: 'MultiLineString', coordinates: visible },
-      },
+      ...(visible.length > 1
+        ? [
+            {
+              type: 'Feature' as const,
+              properties: {},
+              geometry: { type: 'LineString' as const, coordinates: visible },
+            },
+          ]
+        : []),
       {
         type: 'Feature',
         properties: {},
@@ -73,9 +85,9 @@ const PlaybackStreetMap = ({
           type="line"
           layout={{ 'line-cap': 'round', 'line-join': 'round' }}
           paint={{
-            'line-color': '#94a3b8',
-            'line-width': 3.5,
-            'line-opacity': 0.75,
+            'line-color': ['case', ['get', 'reference'], '#7dd3fc', '#a8bacc'],
+            'line-width': ['case', ['get', 'reference'], 2.5, 3.5],
+            'line-opacity': ['case', ['get', 'reference'], 0.65, 0.85],
           }}
         />
       </Source>

@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import CampusStreetPanel from './CampusStreetPanel';
+import RouteSelectionBar from './RouteSelectionBar';
 import CommuteStreetMap, { type CommuteMapTrace } from './CommuteStreetMap';
 import streets from '@/static/campus-streets.json';
 import {
@@ -37,8 +38,8 @@ const ACCENTS = [
   '#facc15',
   '#e879f9',
 ];
-const MAX_CORRIDORS = ACCENTS.length;
-const TRIPS_PER_PAGE = 10;
+const corridorColor = (index: number) =>
+  ACCENTS[index] ?? 'hsl(' + ((index * 137.5) % 360) + ', 75%, 68%)';
 const formatKm = (meters: number) => (meters / 1000).toFixed(1);
 
 const pathData = (
@@ -192,9 +193,10 @@ const CommutePanel = ({
   const [buffer, setBuffer] = useState(DEFAULT_CAMPUS_BUFFER);
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
   const [overlayCorridors, setOverlayCorridors] = useState(true);
-  const [mappedTrip, setMappedTrip] = useState<CampusTrip>();
+  const [checkedTrips, setCheckedTrips] = useState<Set<string>>(
+    () => new Set()
+  );
   const mapPanel = useRef<HTMLDivElement>(null);
-  const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
   const trips = useMemo(
     () => findCampusTrips(activities, { boundaryBuffer: buffer }),
     [activities, buffer]
@@ -223,29 +225,37 @@ const CommutePanel = ({
     [byDirection, year]
   );
   const corridors = useMemo(() => groupCampusCorridors(filtered), [filtered]);
-  const repeatedCount = corridors.filter(
-    ({ trips }) => trips.length > 1
-  ).length;
-  const topCorridors = useMemo(
-    () => corridors.slice(0, MAX_CORRIDORS),
+  const repeatedCorridors = useMemo(
+    () => corridors.filter(({ trips }) => trips.length > 1),
     [corridors]
   );
-  const activeIndex = topCorridors.findIndex(
+  const activeIndex = repeatedCorridors.findIndex(
     ({ representative }) => representative.id === selectedTrip
   );
   const selectedCorridor =
-    activeIndex >= 0 ? topCorridors[activeIndex] : undefined;
+    activeIndex >= 0 ? repeatedCorridors[activeIndex] : undefined;
   const shownTrips = selectedCorridor?.trips ?? filtered;
   const mapTraces = useMemo(() => {
-    if (mappedTrip) return [{ trip: mappedTrip, color: ACCENTS[0] }];
-    const traces = topCorridors.map(({ representative }, index) => ({
+    const selected = shownTrips.filter(({ id }) => checkedTrips.has(id));
+    if (selected.length)
+      return selected.map((trip, index) => ({
+        trip,
+        color: corridorColor(index),
+      }));
+    const traces = repeatedCorridors.map(({ representative }, index) => ({
       trip: representative,
-      color: ACCENTS[index],
+      color: corridorColor(index),
     }));
     return overlayCorridors
       ? traces
       : traces.slice(Math.max(activeIndex, 0), Math.max(activeIndex, 0) + 1);
-  }, [activeIndex, mappedTrip, overlayCorridors, topCorridors]);
+  }, [
+    activeIndex,
+    checkedTrips,
+    overlayCorridors,
+    repeatedCorridors,
+    shownTrips,
+  ]);
   const sparseCount = filtered.filter((trip) => trip.transects === null).length;
   const activityCount = new Set(filtered.map((trip) => trip.activity.run_id))
     .size;
@@ -256,8 +266,7 @@ const CommutePanel = ({
 
   const resetSelection = () => {
     setSelectedTrip(null);
-    setMappedTrip(undefined);
-    setVisibleCount(TRIPS_PER_PAGE);
+    setCheckedTrips(new Set());
   };
 
   return (
@@ -342,18 +351,18 @@ const CommutePanel = ({
           />
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-700 px-3 py-2 text-xs text-slate-300">
             <span>
-              {mappedTrip
-                ? `${mappedTrip.activity.start_date_local.slice(0, 10)} · ${DIRECTIONS[mappedTrip.direction]} · 第 ${mappedTrip.part} 段`
+              {checkedTrips.size
+                ? '地图显示 · 已选 ' + checkedTrips.size + ' 条通勤片段'
                 : mapTraces.length
                   ? overlayCorridors
-                    ? `叠加 ${mapTraces.length} 条代表轨迹`
-                    : `地图显示 · 走廊 ${Math.max(activeIndex, 0) + 1}`
-                  : '当前范围暂无代表轨迹'}
+                    ? '叠加 ' + mapTraces.length + ' 条重复走廊的代表轨迹'
+                    : '地图显示 · 走廊 ' + (Math.max(activeIndex, 0) + 1)
+                  : '当前范围没有重复走廊'}
             </span>
-            {mappedTrip && (
+            {checkedTrips.size > 0 && (
               <button
                 type="button"
-                onClick={() => setMappedTrip(undefined)}
+                onClick={() => setCheckedTrips(new Set())}
                 className="text-sky-200 underline underline-offset-2"
               >
                 返回代表轨迹
@@ -373,7 +382,7 @@ const CommutePanel = ({
             </div>
             <div>
               <strong className="block text-2xl tabular-nums">
-                {repeatedCount}
+                {repeatedCorridors.length}
               </strong>
               <span className="text-xs text-slate-400">重复走廊</span>
             </div>
@@ -386,18 +395,15 @@ const CommutePanel = ({
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-semibold">
-              代表轨迹
-              {corridors.length > MAX_CORRIDORS
-                ? ` · 前 ${MAX_CORRIDORS} 组`
-                : ''}
+              代表轨迹 · {repeatedCorridors.length} 组
             </h3>
-            {topCorridors.length > 1 && (
+            {repeatedCorridors.length > 1 && (
               <label className="flex items-center gap-2 text-xs text-slate-300">
                 <input
                   type="checkbox"
-                  checked={overlayCorridors && !mappedTrip}
+                  checked={overlayCorridors && !checkedTrips.size}
                   onChange={(event) => {
-                    setMappedTrip(undefined);
+                    setCheckedTrips(new Set());
                     setOverlayCorridors(event.target.checked);
                   }}
                 />
@@ -405,25 +411,28 @@ const CommutePanel = ({
               </label>
             )}
           </div>
-          {topCorridors.length === 0 ? (
+          {repeatedCorridors.length === 0 ? (
             <p className="mt-3 text-sm text-slate-400">
               当前范围内没有足够密集的走廊记录。可以放宽边界外容差或切换年份。
             </p>
           ) : (
-            <ul className="mt-2 space-y-1.5">
-              {topCorridors.map(
+            <ul
+              aria-label="重复走廊列表"
+              tabIndex={0}
+              className="mt-2 max-h-64 space-y-1.5 overflow-y-auto pr-1"
+            >
+              {repeatedCorridors.map(
                 ({ representative, trips: groupTrips }, index) => (
                   <li key={representative.id}>
                     <button
                       type="button"
                       aria-pressed={activeIndex === index}
                       onClick={() => {
-                        setMappedTrip(undefined);
+                        setCheckedTrips(new Set());
                         setOverlayCorridors(false);
                         setSelectedTrip(
                           activeIndex === index ? null : representative.id
                         );
-                        setVisibleCount(TRIPS_PER_PAGE);
                       }}
                       className="flex w-full items-center justify-between gap-2 rounded-md border border-slate-700 px-2.5 py-2 text-left text-sm hover:border-slate-500 aria-pressed:border-slate-300"
                     >
@@ -431,7 +440,7 @@ const CommutePanel = ({
                         <span
                           aria-hidden="true"
                           className="h-2 w-2 rounded-full"
-                          style={{ background: ACCENTS[index] }}
+                          style={{ background: corridorColor(index) }}
                         />
                         走廊 {index + 1}
                       </span>
@@ -446,92 +455,127 @@ const CommutePanel = ({
             </ul>
           )}
           <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            排除超过 18 公里的长绕行。按三处南北截面归组；GPS 间隔超过 500
-            米时断开绘制，推测不了走廊的记录仍计入候选。
+            仅列出至少重复经过两次的走廊。地图在 GPS
+            缺点之间画直线；采样过疏的片段仍可在列表查看。
           </p>
         </div>
       </div>
       {shownTrips.length > 0 && (
-        <div className="overflow-x-auto rounded-xl border border-slate-700">
-          <table className="w-full min-w-[445px] text-left text-sm">
-            <caption className="px-4 py-3 text-left font-semibold">
-              {selectedCorridor ? '走廊 ' + (activeIndex + 1) : '通勤片段记录'}
-            </caption>
-            <thead className="border-y border-slate-700 bg-slate-900/60 text-xs text-slate-300">
-              <tr>
-                <th scope="col" className="px-4 py-2">
-                  日期
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  方向
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  GPS 里程
-                </th>
-                <th scope="col" className="px-4 py-2">
-                  轨迹
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800">
-              {shownTrips.slice(0, visibleCount).map((trip) => (
-                <tr key={trip.id}>
-                  <td className="px-4 py-2.5 tabular-nums">
-                    {trip.activity.start_date_local.slice(0, 10)}
-                    <span className="ml-2 text-xs text-slate-400">
-                      第 {trip.part} 段
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">{DIRECTIONS[trip.direction]}</td>
-                  <td className="px-4 py-2.5 tabular-nums">
-                    {formatKm(trip.distance)} 公里
-                    {!trip.transects && (
-                      <span className="ml-1 text-xs text-slate-400">
-                        采样较疏
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <button
-                      type="button"
-                      aria-pressed={mappedTrip?.id === trip.id}
-                      className="mr-3 text-sky-200 underline underline-offset-2"
-                      onClick={() => {
-                        setMappedTrip((current) =>
-                          current?.id === trip.id ? undefined : trip
-                        );
-                        mapPanel.current?.scrollIntoView({ block: 'start' });
-                      }}
-                    >
-                      地图
-                    </button>
-                    <button
-                      type="button"
-                      className="mr-3 text-lime-200 underline underline-offset-2"
-                      onClick={() => onPlay(trip, buffer)}
-                    >
-                      回放
-                    </button>
-                    <Link
-                      to={'/?activity=' + trip.activity.run_id}
-                      className="text-sky-200 underline underline-offset-2"
-                    >
-                      原图
-                    </Link>
-                  </td>
+        <div className="overflow-hidden rounded-xl border border-slate-700">
+          <RouteSelectionBar
+            count={checkedTrips.size}
+            onSelectAll={() =>
+              setCheckedTrips(new Set(shownTrips.map(({ id }) => id)))
+            }
+            onClear={() => setCheckedTrips(new Set())}
+          />
+          <div className="max-h-80 overflow-auto">
+            <table className="w-full min-w-[445px] text-left text-sm">
+              <caption className="px-4 py-3 text-left font-semibold">
+                {selectedCorridor
+                  ? '走廊 ' + (activeIndex + 1)
+                  : '通勤片段记录'}
+              </caption>
+              <thead className="sticky top-0 border-y border-slate-700 bg-slate-900 text-xs text-slate-300">
+                <tr>
+                  <th scope="col" className="px-3 py-2">
+                    选择
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    日期
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    方向
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    GPS 里程
+                  </th>
+                  <th scope="col" className="px-4 py-2">
+                    轨迹
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          {shownTrips.length > visibleCount && (
-            <button
-              type="button"
-              onClick={() => setVisibleCount((count) => count + TRIPS_PER_PAGE)}
-              className="m-3 rounded-md border border-slate-600 px-3 py-1.5 text-sm hover:border-slate-300"
-            >
-              显示更多
-            </button>
-          )}
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {shownTrips.map((trip) => (
+                  <tr key={trip.id}>
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label={
+                          '选择 ' +
+                          trip.activity.start_date_local.slice(0, 10) +
+                          ' · ' +
+                          DIRECTIONS[trip.direction] +
+                          ' · 第 ' +
+                          trip.part +
+                          ' 段'
+                        }
+                        checked={checkedTrips.has(trip.id)}
+                        onChange={(event) => {
+                          const checked = event.target.checked;
+                          setCheckedTrips((current) => {
+                            const next = new Set(current);
+                            if (checked) next.add(trip.id);
+                            else next.delete(trip.id);
+                            return next;
+                          });
+                        }}
+                      />
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums">
+                      {trip.activity.start_date_local.slice(0, 10)}
+                      <span className="ml-2 text-xs text-slate-400">
+                        第 {trip.part} 段
+                      </span>
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {DIRECTIONS[trip.direction]}
+                    </td>
+                    <td className="px-4 py-2.5 tabular-nums">
+                      {formatKm(trip.distance)} 公里
+                      {!trip.transects && (
+                        <span className="ml-1 text-xs text-slate-400">
+                          采样较疏
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <button
+                        type="button"
+                        aria-pressed={
+                          checkedTrips.size === 1 && checkedTrips.has(trip.id)
+                        }
+                        className="mr-3 text-sky-200 underline underline-offset-2"
+                        onClick={() => {
+                          setCheckedTrips((current) =>
+                            current.size === 1 && current.has(trip.id)
+                              ? new Set()
+                              : new Set([trip.id])
+                          );
+                          mapPanel.current?.scrollIntoView({ block: 'start' });
+                        }}
+                      >
+                        只看这条
+                      </button>
+                      <button
+                        type="button"
+                        className="mr-3 text-lime-200 underline underline-offset-2"
+                        onClick={() => onPlay(trip, buffer)}
+                      >
+                        回放
+                      </button>
+                      <Link
+                        to={'/?activity=' + trip.activity.run_id}
+                        className="text-sky-200 underline underline-offset-2"
+                      >
+                        原图
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       <CampusStreetPanel

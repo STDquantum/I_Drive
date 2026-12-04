@@ -10,20 +10,13 @@ export const PLAYBACK_VIEW_BOX = '0 0 800 360';
 
 type ScreenPoint = [number, number];
 
-interface PlaybackLeg {
+export interface PlaybackRoute {
   coordinates: Coordinate[];
   points: ScreenPoint[];
   distances: number[];
   length: number;
-  offset: number;
   line: string;
   vertexEnds: number[];
-}
-
-export interface PlaybackRoute {
-  legs: PlaybackLeg[];
-  length: number;
-  gapCount: number;
   distanceAtPoint: number[];
 }
 
@@ -53,128 +46,68 @@ const mercatorLatitude = (latitude: number) =>
 export const buildPlaybackRoute = (
   route: Coordinate[]
 ): PlaybackRoute | null => {
-  const steps = route.slice(1).map((point, index) => {
-    const previous = route[index];
-    return isValidPoint(previous) && isValidPoint(point)
-      ? distanceBetween(previous, point)
-      : Infinity;
-  });
-
-  const measuredSteps = steps.filter(
-    (step) => step > 2 && Number.isFinite(step)
-  );
-  if (!measuredSteps.length) return null;
-
-  measuredSteps.sort((a, b) => a - b);
-  const medianStep = measuredSteps[Math.floor((measuredSteps.length - 1) / 2)];
-  const maximumStep = Math.max(300, medianStep * 12);
-  const jumps = new Set<number>();
-
-  // Discard both sides of an isolated spike. A gap never becomes a straight connector.
-  for (let index = 1; index < steps.length; index++) {
-    const incoming = steps[index - 1];
-    const outgoing = steps[index];
-    if (
-      Math.min(incoming, outgoing) > Math.max(75, medianStep * 4) &&
-      Number.isFinite(incoming + outgoing) &&
-      distanceBetween(route[index - 1], route[index + 1]) <
-        Math.min(incoming, outgoing) * 0.15
-    ) {
-      jumps.add(index - 1);
-      jumps.add(index);
+  const retained: Coordinate[] = [];
+  const distances: number[] = [];
+  const distanceAtPoint: number[] = [];
+  let length = 0;
+  let previous: Coordinate | undefined;
+  for (const point of route) {
+    if (isValidPoint(point)) {
+      // Connect consecutive recorded positions, including across signal loss.
+      const step = previous ? distanceBetween(previous, point) : 0;
+      if (!previous || step > 2) {
+        length += step;
+        retained.push(point);
+        distances.push(length);
+        previous = point;
+      }
     }
+    distanceAtPoint.push(length);
   }
+  if (!length) return null;
 
-  const rawLegs: { points: Coordinate[]; distances: number[] }[] = [];
-  const distanceAtPoint = [0];
-  let playedLength = 0;
-  let previousLeg: { points: Coordinate[]; distances: number[] } | undefined;
-  let lastEnd: Coordinate | undefined;
-  steps.forEach((step, index) => {
-    distanceAtPoint[index + 1] = playedLength;
-    const start = route[index];
-    const end = route[index + 1];
-    if (step > maximumStep || jumps.has(index)) {
-      previousLeg = undefined;
-      lastEnd = undefined;
-      return;
-    }
-    if (step <= 2) return;
-
-    if (!previousLeg) {
-      previousLeg = { points: [start], distances: [0] };
-      rawLegs.push(previousLeg);
-    }
-    // Small movements skipped between retained edges do not need duplicate vertices.
-    const incremental = lastEnd ? distanceBetween(lastEnd, end) : step;
-    playedLength += incremental;
-    distanceAtPoint[index + 1] = playedLength;
-    previousLeg.points.push(end);
-    previousLeg.distances.push(
-      previousLeg.distances[previousLeg.distances.length - 1] + incremental
-    );
-    lastEnd = end;
-  });
-
-  if (!rawLegs.length) return null;
-
-  const anchor = rawLegs[0].points[0][0];
+  const anchor = retained[0][0];
+  const coordinates = retained.map(
+    ([lon, lat]): Coordinate => [
+      anchor + wrappedLongitude(lon - anchor),
+      Math.max(-85, Math.min(85, lat)),
+    ]
+  );
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  const projected = rawLegs.map((leg) =>
-    leg.points.map(([longitude, latitude]) => {
-      const x = wrappedLongitude(longitude - anchor) * DEG_TO_RAD;
-      const y = mercatorLatitude(latitude);
-      minX = Math.min(x, minX);
-      minY = Math.min(y, minY);
-      maxX = Math.max(x, maxX);
-      maxY = Math.max(y, maxY);
-      return [x, y] as ScreenPoint;
-    })
-  );
+  const projected = coordinates.map(([lon, lat]) => {
+    const x = (lon - anchor) * DEG_TO_RAD;
+    const y = mercatorLatitude(lat);
+    minX = Math.min(x, minX);
+    minY = Math.min(y, minY);
+    maxX = Math.max(x, maxX);
+    maxY = Math.max(y, maxY);
+    return [x, y];
+  });
   const scale = Math.min(
     (TRACK_WIDTH - 2 * TRACK_PADDING) / (maxX - minX || 1e-9),
     (TRACK_HEIGHT - 2 * TRACK_PADDING) / (maxY - minY || 1e-9)
   );
-
-  let routeLength = 0;
-  const legs = rawLegs.map((leg, index) => {
-    const points = projected[index].map(
-      ([x, y]): ScreenPoint => [
-        Number((TRACK_WIDTH / 2 + (x - (minX + maxX) / 2) * scale).toFixed(3)),
-        Number((TRACK_HEIGHT / 2 - (y - (minY + maxY) / 2) * scale).toFixed(3)),
-      ]
-    );
-    let line = '';
-    const vertexEnds = points.map(([x, y], pointIndex) => {
-      line += `${pointIndex === 0 ? 'M' : ' L'}${x} ${y}`;
-      return line.length;
-    });
-    const length = leg.distances[leg.distances.length - 1];
-    const offset = routeLength;
-    routeLength += length;
-    return {
-      coordinates: leg.points.map(
-        ([lon, lat]): Coordinate => [
-          anchor + wrappedLongitude(lon - anchor),
-          lat,
-        ]
-      ),
-      points,
-      distances: leg.distances,
-      length,
-      offset,
-      line,
-      vertexEnds,
-    };
+  const points = projected.map(
+    ([x, y]): ScreenPoint => [
+      Number((TRACK_WIDTH / 2 + (x - (minX + maxX) / 2) * scale).toFixed(3)),
+      Number((TRACK_HEIGHT / 2 - (y - (minY + maxY) / 2) * scale).toFixed(3)),
+    ]
+  );
+  let line = '';
+  const vertexEnds = points.map(([x, y], index) => {
+    line += (index === 0 ? 'M' : ' L') + x + ' ' + y;
+    return line.length;
   });
-
   return {
-    legs,
-    length: routeLength,
-    gapCount: legs.length - 1,
+    coordinates,
+    points,
+    distances,
+    length,
+    line,
+    vertexEnds,
     distanceAtPoint,
   };
 };
@@ -219,47 +152,40 @@ export const playbackDistanceAtTime = (
 
 export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   const progress = Math.max(0, Math.min(distance, route.length));
-  const legIndex = route.legs.findIndex(
-    (entry) => entry.offset + entry.length >= progress
-  );
-  const leg = route.legs[legIndex];
-
-  const inLeg = progress - leg.offset;
-  if (inLeg <= 0)
+  if (progress <= 0) {
     return {
-      legIndex,
-      position: leg.points[0],
-      coordinate: leg.coordinates[0],
+      position: route.points[0],
+      coordinate: route.coordinates[0],
       completeVertices: 0,
       line: '',
     };
-  if (progress === leg.offset + leg.length) {
+  }
+  if (progress >= route.length) {
     return {
-      legIndex,
-      position: leg.points[leg.points.length - 1],
-      coordinate: leg.coordinates[leg.coordinates.length - 1],
-      completeVertices: leg.coordinates.length,
-      line: leg.line,
+      position: route.points.at(-1)!,
+      coordinate: route.coordinates.at(-1)!,
+      completeVertices: route.coordinates.length,
+      line: route.line,
     };
   }
   let lower = 0;
-  let upper = leg.points.length - 1;
+  let upper = route.points.length - 1;
   while (upper - lower > 1) {
     const middle = Math.floor((upper + lower) / 2);
-    if (leg.distances[middle] < inLeg) lower = middle;
+    if (route.distances[middle] < progress) lower = middle;
     else upper = middle;
   }
 
-  const from = leg.points[lower];
-  const to = leg.points[upper];
-  const length = leg.distances[upper] - leg.distances[lower];
-  const fraction = length ? (inLeg - leg.distances[lower]) / length : 0;
+  const from = route.points[lower];
+  const to = route.points[upper];
+  const length = route.distances[upper] - route.distances[lower];
+  const fraction = length ? (progress - route.distances[lower]) / length : 0;
   const position: ScreenPoint = [
     Number((from[0] + (to[0] - from[0]) * fraction).toFixed(3)),
     Number((from[1] + (to[1] - from[1]) * fraction).toFixed(3)),
   ];
-  const [startLongitude, startLatitude] = leg.coordinates[lower];
-  const [endLongitude, endLatitude] = leg.coordinates[upper];
+  const [startLongitude, startLatitude] = route.coordinates[lower];
+  const [endLongitude, endLatitude] = route.coordinates[upper];
   const startY = mercatorLatitude(startLatitude);
   const coordinate: Coordinate = [
     startLongitude + (endLongitude - startLongitude) * fraction,
@@ -269,10 +195,9 @@ export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   ];
   // End the actual SVG geometry at the same point as the marker.
   return {
-    legIndex,
     position,
     coordinate,
     completeVertices: lower + 1,
-    line: `${leg.line.slice(0, leg.vertexEnds[lower])} L${position[0]} ${position[1]}`,
+    line: `${route.line.slice(0, route.vertexEnds[lower])} L${position[0]} ${position[1]}`,
   };
 };

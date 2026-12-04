@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   buildPlaybackRoute,
@@ -9,12 +9,12 @@ import {
   type PlaybackRoute,
 } from '@/utils/routePlayback';
 import { loadPlaybackTiming } from '@/utils/playbackTiming';
-import { pathForRun, type Activity } from '@/utils/utils';
+import { pathForRun, type Activity, type Coordinate } from '@/utils/utils';
 import type { CampusTrip } from '@/utils/campusCommute';
 import PlaybackStreetMap from './PlaybackStreetMap';
+import RouteSelectionBar from './RouteSelectionBar';
 
 const ALL_YEARS = 'all';
-const DEFAULT_ACTIVITY_LIMIT = 50;
 const PLAYBACK_SECONDS = 18;
 const PLAYBACK_SPEEDS = [0.5, 1, 2, 4];
 
@@ -37,33 +37,16 @@ const labelForActivity = (activity: Activity) =>
 const controlClass =
   'rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 hover:border-neutral-500';
 
-const RouteOutline = memo(({ route }: { route: PlaybackRoute }) => (
-  <>
-    {route.legs.map((leg) => (
-      <path
-        key={leg.offset}
-        d={leg.line}
-        fill="none"
-        stroke="#52525b"
-        strokeWidth={3}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-    ))}
-  </>
-));
-
-RouteOutline.displayName = 'RouteOutline';
-
 const RoutePlayer = ({
   route,
   timeline,
   timingPending,
+  references,
 }: {
   route: PlaybackRoute;
   timeline: ReturnType<typeof buildPlaybackTimeline>;
   timingPending: boolean;
+  references: Coordinate[][];
 }) => {
   const [progress, setProgress] = useState(0);
   const currentProgress = useRef(0);
@@ -110,8 +93,8 @@ const RoutePlayer = ({
       : route.length * progress;
   const frame = playbackFrame(route, distance);
   const [x, y] = frame.position;
-  const [startX, startY] = route.legs[0].points[0];
-  const [endX, endY] = route.legs[route.legs.length - 1].points.at(-1)!;
+  const [startX, startY] = route.points[0];
+  const [endX, endY] = route.points.at(-1)!;
   const percent = Math.round(progress * 100);
   const distanceLabel =
     (distance / 1000).toFixed(2) +
@@ -128,6 +111,7 @@ const RoutePlayer = ({
         <PlaybackStreetMap
           route={route}
           frame={frame}
+          references={references}
           fallback={
             <svg
               viewBox={PLAYBACK_VIEW_BOX}
@@ -136,24 +120,22 @@ const RoutePlayer = ({
               aria-labelledby={mapTitle}
             >
               <title id={mapTitle}>单条活动轨迹，亮线为已播放路段</title>
-              <RouteOutline route={route} />
-              {route.legs.slice(0, frame.legIndex + 1).map((leg, index) => {
-                const line = index === frame.legIndex ? frame.line : leg.line;
-                return (
-                  line && (
-                    <path
-                      key={leg.offset}
-                      d={line}
-                      fill="none"
-                      stroke="#d6e65d"
-                      strokeWidth={3.6}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  )
-                );
-              })}
+              <path
+                d={route.line}
+                fill="none"
+                stroke="#52525b"
+                strokeWidth={3}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d={frame.line}
+                fill="none"
+                stroke="#d6e65d"
+                strokeWidth={3.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
               <circle
                 cx={startX}
                 cy={startY}
@@ -200,9 +182,10 @@ const RoutePlayer = ({
             </span>
             当前位置
           </span>
-          {route.gapCount > 0 && (
-            <span>播放时跳过 {route.gapCount} 处断点</span>
+          {references.length > 0 && (
+            <span className="text-sky-300">● 其他已选轨迹</span>
           )}
+          <span>GPS 缺点之间直线连接</span>
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
@@ -294,28 +277,14 @@ export default function PlaybackPanel({
   selectedActivity?: Activity;
   selectedTrip?: CampusTrip;
 }) {
-  const sourceId = selectedActivity?.run_id;
-  const [yearOverride, setYearOverride] = useState<{
-    sourceId?: number;
-    year: string;
-  }>();
-  const [activityOverride, setActivityOverride] = useState<{
-    sourceId?: number;
-    id: number;
-  }>();
-  const year =
-    yearOverride?.sourceId === sourceId && yearOverride
-      ? yearOverride.year
-      : selectedActivity?.start_date_local.slice(0, 4) || ALL_YEARS;
-  const overriddenId =
-    activityOverride?.sourceId === sourceId ? activityOverride?.id : undefined;
-
+  const [year, setYear] = useState(
+    selectedActivity?.start_date_local.slice(0, 4) || ALL_YEARS
+  );
+  const [month, setMonth] = useState('all');
   const eligibleActivities = useMemo(
     () =>
       activities
-        .filter(
-          (activity) => activity.summary_polyline && activity.distance >= 300
-        )
+        .filter((activity) => activity.summary_polyline)
         .sort((a, b) => b.start_date_local.localeCompare(a.start_date_local)),
     [activities]
   );
@@ -330,27 +299,42 @@ export default function PlaybackPanel({
       ).filter((entry) => /^\d{4}$/.test(entry)),
     [eligibleActivities]
   );
-  const candidates = useMemo(
+  const options = useMemo(
     () =>
-      eligibleActivities
-        .filter(
-          (activity) =>
-            year === ALL_YEARS || activity.start_date_local.startsWith(year)
-        )
-        .slice(0, DEFAULT_ACTIVITY_LIMIT),
-    [eligibleActivities, year]
+      eligibleActivities.filter(
+        (activity) =>
+          (year === ALL_YEARS || activity.start_date_local.startsWith(year)) &&
+          (month === 'all' || activity.start_date_local.slice(5, 7) === month)
+      ),
+    [eligibleActivities, year, month]
   );
-  const includesSeed =
-    selectedActivity &&
-    candidates.some((activity) => activity.run_id === sourceId);
-  const options =
-    selectedActivity && !includesSeed
-      ? [selectedActivity, ...candidates]
-      : candidates;
+  const [checked, setChecked] = useState(() => {
+    const first = selectedActivity ?? eligibleActivities[0];
+    return new Set<number>(first ? [first.run_id] : []);
+  });
+  const [focusedId, setFocusedId] = useState(selectedActivity?.run_id);
+  const selected = useMemo(
+    () => eligibleActivities.filter(({ run_id }) => checked.has(run_id)),
+    [eligibleActivities, checked]
+  );
   const active =
-    options.find((activity) => activity.run_id === overriddenId) ??
-    selectedActivity ??
-    candidates[0];
+    selected.find(({ run_id }) => run_id === focusedId) ?? selected[0];
+  const references = useMemo(
+    () =>
+      selected
+        .filter(({ run_id }) => run_id !== active?.run_id)
+        .map(pathForRun)
+        .filter((points) => points.length > 1),
+    [selected, active]
+  );
+  const selectActivity = (id: number, checkedValue: boolean) => {
+    setChecked((current) => {
+      const next = new Set(current);
+      if (checkedValue) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
   const activeTrip =
     active?.run_id === selectedTrip?.activity.run_id ? selectedTrip : undefined;
   const [timing, setTiming] = useState<{
@@ -372,23 +356,16 @@ export default function PlaybackPanel({
       return { route: buildPlaybackRoute(points), pointIndexes: null };
 
     // Use original samples between the validated clip endpoints so stops survive thinning.
-    const pointIndexes: (number | null)[] = [];
-    for (const indexes of activeTrip.segmentIndexes) {
-      if (pointIndexes.length) pointIndexes.push(null);
-      for (let i = indexes[0]; i <= indexes[indexes.length - 1]; i++)
-        pointIndexes.push(i);
-    }
-    const clip = pointIndexes.map((index) =>
-      index === null ? ([NaN, NaN] as [number, number]) : points[index]
-    );
+    const first = activeTrip.segmentIndexes[0][0];
+    const last = activeTrip.segmentIndexes.at(-1)!.at(-1)!;
+    const clip = points.slice(first, last + 1);
+    const pointIndexes = clip.map((_, index) => first + index);
     return { route: buildPlaybackRoute(clip), pointIndexes };
   }, [active, activeTrip]);
   const timeline = useMemo(() => {
     if (!route || !timing?.times || timing.id !== active?.run_id) return null;
     const times = timing.times;
-    const selectedTimes =
-      pointIndexes?.map((index) => (index === null ? null : times[index])) ??
-      times;
+    const selectedTimes = pointIndexes?.map((index) => times[index]) ?? times;
     return buildPlaybackTimeline(route, selectedTimes);
   }, [active, pointIndexes, route, timing]);
   const timingPending = !!active && timing?.id !== active.run_id;
@@ -400,7 +377,9 @@ export default function PlaybackPanel({
           ? '按记录时间播放会保留 GPX 中的快慢和停留比例。1× 时全程压缩到 18 秒，可再调节倍率。'
           : timingPending
             ? '正在查找原始 GPX 的逐点时间…'
-            : '这条轨迹没有可匹配的逐点时间，可按距离匀速回放并调节倍率。'}
+            : active
+              ? '这条轨迹没有可匹配的逐点时间，可按距离匀速回放并调节倍率。'
+              : '可勾选多条轨迹叠加在地图上，再选择其中一条回放。'}
       </p>
       {activeTrip && (
         <p className="text-sm text-lime-200">
@@ -408,29 +387,15 @@ export default function PlaybackPanel({
           {activeTrip.direction === 'north' ? '玉泉 → 紫金港' : '紫金港 → 玉泉'}
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-[minmax(7rem,auto)_minmax(0,1fr)]">
-        <label className="flex min-w-0 flex-col gap-1 text-sm text-neutral-300">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="flex flex-col gap-1 text-sm text-neutral-300">
           年份
           <select
             className={controlClass}
             value={year}
-            onChange={(event) => {
-              const nextYear = event.target.value;
-              const nextActivity = eligibleActivities.find(
-                (activity) =>
-                  nextYear === ALL_YEARS ||
-                  activity.start_date_local.startsWith(nextYear)
-              );
-              setYearOverride({ sourceId, year: nextYear });
-              setActivityOverride(
-                nextActivity ? { sourceId, id: nextActivity.run_id } : undefined
-              );
-            }}
+            onChange={(event) => setYear(event.target.value)}
           >
             <option value={ALL_YEARS}>全部年份</option>
-            {selectedActivity &&
-              year !== ALL_YEARS &&
-              !years.includes(year) && <option value={year}>{year}</option>}
             {years.map((entry) => (
               <option key={entry} value={entry}>
                 {entry}
@@ -438,23 +403,78 @@ export default function PlaybackPanel({
             ))}
           </select>
         </label>
-        <label className="flex min-w-0 flex-col gap-1 text-sm text-neutral-300">
-          活动（最多 50 条）
+        <label className="flex flex-col gap-1 text-sm text-neutral-300">
+          月份
           <select
-            className={controlClass + ' w-full truncate'}
-            value={active?.run_id ?? ''}
-            onChange={(event) => {
-              setActivityOverride({ sourceId, id: Number(event.target.value) });
-            }}
+            className={controlClass}
+            value={month}
+            onChange={(event) => setMonth(event.target.value)}
           >
-            {!options.length && <option value="">暂无轨迹</option>}
-            {options.map((activity) => (
-              <option key={activity.run_id} value={activity.run_id}>
-                {labelForActivity(activity)}
+            <option value="all">全部月份</option>
+            {Array.from({ length: 12 }, (_, index) => (
+              <option key={index} value={String(index + 1).padStart(2, '0')}>
+                {index + 1} 月
               </option>
             ))}
           </select>
         </label>
+        {active && (
+          <span className="pb-2 text-sm text-lime-200">
+            当前回放 · {labelForActivity(active)}
+          </span>
+        )}
+      </div>
+      <div className="overflow-hidden rounded-lg border border-slate-700">
+        <RouteSelectionBar
+          count={selected.length}
+          onSelectAll={() =>
+            setChecked(
+              (previous) =>
+                new Set([...previous, ...options.map(({ run_id }) => run_id)])
+            )
+          }
+          onClear={() => setChecked(new Set())}
+        />
+        <div className="max-h-56 overflow-y-auto" aria-label="回放活动列表">
+          {options.length === 0 && (
+            <p className="p-3 text-sm text-neutral-400">当前筛选没有轨迹。</p>
+          )}
+          <ul className="divide-y divide-slate-800">
+            {options.map((activity) => {
+              const { run_id } = activity;
+              return (
+                <li
+                  key={run_id}
+                  className="flex items-center gap-3 px-3 py-1.5"
+                >
+                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-neutral-200">
+                    <input
+                      type="checkbox"
+                      checked={checked.has(run_id)}
+                      onChange={(event) =>
+                        selectActivity(run_id, event.target.checked)
+                      }
+                    />
+                    <span className="min-w-0 break-words">
+                      {labelForActivity(activity)}
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    aria-pressed={active?.run_id === run_id}
+                    className="shrink-0 px-2 py-1 text-sm text-sky-200 aria-pressed:text-lime-200"
+                    onClick={() => {
+                      selectActivity(run_id, true);
+                      setFocusedId(run_id);
+                    }}
+                  >
+                    回放此条
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       </div>
       {active && (
         <Link
@@ -470,11 +490,14 @@ export default function PlaybackPanel({
           route={route}
           timeline={timeline}
           timingPending={timingPending}
+          references={references}
         />
       )}
       {!route && (
         <p className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-400">
-          这条活动没有足够的连续 GPS 点可供回放。可以选择其他活动。
+          {active
+            ? '这条活动没有足够的 GPS 点可供回放。'
+            : '勾选要查看的活动，点击「回放此条」切换当前回放轨迹。'}
         </p>
       )}
     </section>

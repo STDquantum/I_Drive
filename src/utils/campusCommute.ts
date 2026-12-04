@@ -46,8 +46,6 @@ export type CampusTrip = {
 const LATITUDE_METERS = 111_195;
 const LONGITUDE_METERS = LATITUDE_METERS * Math.cos((30.29 * Math.PI) / 180);
 const SECTION_LATITUDES = [30.278, 30.2875, 30.297];
-const MAX_DETAIL_GAP = 500;
-const MAX_CANDIDATE_GAP = 3500;
 const MAX_TRIP_DISTANCE = 18_000;
 const MIN_POINT_SPACING = 15;
 
@@ -143,26 +141,12 @@ const cleanPath = (points: Coordinate[]) => {
   return { points: cleaned, indexes };
 };
 
-const splitAtGaps = (points: Coordinate[], indexes: number[]) => {
-  const lines = [{ points: [points[0]], indexes: [indexes[0]] }];
+const pathDistance = (points: Coordinate[]) => {
   let distance = 0;
-  let largestGap = 0;
   for (let i = 1; i < points.length; i++) {
-    const leg = campusDistance(points[i - 1], points[i]);
-    distance += leg;
-    largestGap = Math.max(largestGap, leg);
-    if (leg > MAX_DETAIL_GAP) lines.push({ points: [], indexes: [] });
-    const current = lines[lines.length - 1];
-    current.points.push(points[i]);
-    current.indexes.push(indexes[i]);
+    distance += campusDistance(points[i - 1], points[i]);
   }
-  const visible = lines.filter((line) => line.points.length > 1);
-  return {
-    distance,
-    largestGap,
-    segments: visible.map((line) => line.points),
-    segmentIndexes: visible.map((line) => line.indexes),
-  };
+  return distance;
 };
 
 const findCrossing = (
@@ -208,7 +192,7 @@ export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
   points.forEach((point, index) => {
     const campus = campusAt(point, scope);
     if (!campus) return;
-    if (lastCampus && lastCampus !== campus && index - lastInside > 1) {
+    if (lastCampus && lastCampus !== campus) {
       parts.push({
         from: lastInside,
         to: index,
@@ -219,15 +203,16 @@ export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
     lastInside = index;
   });
   return parts.flatMap(({ from, to, direction }) => {
-    const { distance, largestGap, segments, segmentIndexes } = splitAtGaps(
-      points.slice(from, to + 1),
-      indexes.slice(from, to + 1)
-    );
-    if (distance > MAX_TRIP_DISTANCE || largestGap > MAX_CANDIDATE_GAP)
-      return [];
-    const transects = SECTION_LATITUDES.map((latitude) =>
-      findCrossing(segments, latitude, direction)
-    );
+    const clip = points.slice(from, to + 1);
+    const distance = pathDistance(clip);
+    if (distance > MAX_TRIP_DISTANCE) return [];
+    const segments = [clip];
+    const transects =
+      clip.length > 3
+        ? SECTION_LATITUDES.map((latitude) =>
+            findCrossing(segments, latitude, direction)
+          )
+        : [];
     return [
       {
         from,
@@ -235,12 +220,14 @@ export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
         direction,
         distance,
         segments,
-        segmentIndexes,
-        transects: transects.every(
-          (longitude): longitude is number => longitude !== null
-        )
-          ? transects
-          : null,
+        segmentIndexes: [indexes.slice(from, to + 1)],
+        transects:
+          transects.length &&
+          transects.every(
+            (longitude): longitude is number => longitude !== null
+          )
+            ? transects
+            : null,
       },
     ];
   });
