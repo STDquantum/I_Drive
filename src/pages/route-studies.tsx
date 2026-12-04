@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import Layout from '@/components/Layout';
 import CommutePanel from '@/components/RouteStudies/CommutePanel';
-import OverlapPanel from '@/components/RouteStudies/OverlapPanel';
 import PlaybackPanel from '@/components/RouteStudies/PlaybackPanel';
 import useActivities from '@/hooks/useActivities';
 import {
@@ -12,7 +11,6 @@ import {
 } from '@/utils/campusCommute';
 
 const views = [
-  { id: 'overlap', label: '重合路段' },
   { id: 'commute', label: '玉泉 ↔ 紫金港' },
   { id: 'playback', label: '轨迹回放' },
 ] as const;
@@ -20,8 +18,8 @@ const views = [
 const RouteStudies = () => {
   const { activities } = useActivities();
   const [params, setParams] = useSearchParams();
-  const active =
-    views.find(({ id }) => id === params.get('view'))?.id ?? 'overlap';
+  const view = params.get('view');
+  const active = view === 'playback' ? 'playback' : 'commute';
   const activityId = params.get('activity');
   const tripId = params.get('trip');
   const buffer = params.get('buffer');
@@ -53,6 +51,8 @@ const RouteStudies = () => {
     });
   };
 
+  if (view === 'overlap') return <Navigate to="?view=commute" replace />;
+
   return (
     <Layout>
       <main className="mx-auto w-full max-w-6xl text-neutral-200">
@@ -80,7 +80,6 @@ const RouteStudies = () => {
           </nav>
         </header>
         <div className="pt-6">
-          {active === 'overlap' && <OverlapPanel activities={activities} />}
           {active === 'commute' && (
             <CommutePanel activities={activities} onPlay={openPlayback} />
           )}
