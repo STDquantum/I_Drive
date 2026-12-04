@@ -2,10 +2,13 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   buildPlaybackRoute,
+  buildPlaybackTimeline,
+  playbackDistanceAtTime,
   playbackFrame,
   PLAYBACK_VIEW_BOX,
   type PlaybackRoute,
 } from '@/utils/routePlayback';
+import { loadPlaybackTiming } from '@/utils/playbackTiming';
 import { pathForRun, type Activity } from '@/utils/utils';
 import type { CampusTrip } from '@/utils/campusCommute';
 
@@ -13,6 +16,14 @@ const ALL_YEARS = 'all';
 const DEFAULT_ACTIVITY_LIMIT = 50;
 const PLAYBACK_SECONDS = 18;
 const PLAYBACK_SPEEDS = [0.5, 1, 2, 4];
+
+const formatElapsed = (milliseconds: number) => {
+  const total = Math.floor(milliseconds / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = total % 60;
+  return `${hours ? `${hours}:` : ''}${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+};
 
 const labelForActivity = (activity: Activity) =>
   activity.start_date_local.slice(0, 16).replace('T', ' ') +
@@ -44,18 +55,25 @@ const RouteOutline = memo(({ route }: { route: PlaybackRoute }) => (
 
 RouteOutline.displayName = 'RouteOutline';
 
-const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
-  const [distance, setDistance] = useState(0);
-  const currentDistance = useRef(0);
+const RoutePlayer = ({
+  route,
+  timeline,
+}: {
+  route: PlaybackRoute;
+  timeline: ReturnType<typeof buildPlaybackTimeline>;
+}) => {
+  const [progress, setProgress] = useState(0);
+  const currentProgress = useRef(0);
   const animation = useRef(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [mode, setMode] = useState('distance');
   const progressLabel = useId();
   const mapTitle = useId();
 
-  const seek = (nextDistance: number) => {
-    currentDistance.current = nextDistance;
-    setDistance(nextDistance);
+  const seek = (nextProgress: number) => {
+    currentProgress.current = nextProgress;
+    setProgress(nextProgress);
   };
 
   useEffect(() => {
@@ -67,30 +85,38 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
         previousTime === undefined ? 0 : (time - previousTime) / 1000;
       previousTime = time;
       const next = Math.min(
-        route.length,
-        currentDistance.current +
-          (elapsed * speed * route.length) / PLAYBACK_SECONDS
+        1,
+        currentProgress.current + (elapsed * speed) / PLAYBACK_SECONDS
       );
       seek(next);
 
-      if (next < route.length) animation.current = requestAnimationFrame(tick);
+      if (next < 1) animation.current = requestAnimationFrame(tick);
       else setIsPlaying(false);
     };
 
     animation.current = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(animation.current);
-  }, [isPlaying, route.length, speed]);
+  }, [isPlaying, speed]);
 
+  const timed = mode === 'time' ? timeline : null;
+  const elapsed = timed ? timed.duration * progress : 0;
+  const distance =
+    timed && progress < 1
+      ? playbackDistanceAtTime(timed, elapsed)
+      : route.length * progress;
   const frame = playbackFrame(route, distance);
   const [x, y] = frame.position;
   const [startX, startY] = route.legs[0].points[0];
   const [endX, endY] = route.legs[route.legs.length - 1].points.at(-1)!;
-  const percent = Math.round((distance / route.length) * 100);
+  const percent = Math.round(progress * 100);
   const distanceLabel =
     (distance / 1000).toFixed(2) +
     ' / ' +
     (route.length / 1000).toFixed(2) +
     ' km';
+  const progressText = timed
+    ? `${formatElapsed(elapsed)} / ${formatElapsed(timed.duration)} · ${distanceLabel}`
+    : distanceLabel;
 
   return (
     <>
@@ -174,12 +200,29 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
           type="button"
           className={controlClass}
           onClick={() => {
-            if (!isPlaying && currentDistance.current >= route.length) seek(0);
+            if (!isPlaying && currentProgress.current >= 1) seek(0);
             setIsPlaying(!isPlaying);
           }}
         >
           {isPlaying ? '暂停' : '播放'}
         </button>
+        <label className="flex items-center gap-2 text-sm text-neutral-300">
+          回放方式
+          <select
+            className={controlClass}
+            value={timed ? 'time' : 'distance'}
+            onChange={(event) => {
+              setMode(event.target.value);
+              setIsPlaying(false);
+              seek(0);
+            }}
+          >
+            <option value="distance">按距离匀速</option>
+            <option value="time" disabled={!timeline}>
+              按记录时间
+            </option>
+          </select>
+        </label>
         <button
           type="button"
           className={controlClass}
@@ -211,20 +254,18 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
             路线进度
           </label>
           <span className="tabular-nums">
-            {percent}% · {distanceLabel}
+            {percent}% · {progressText}
           </span>
         </div>
         <input
           id={progressLabel + '-range'}
-          aria-valuetext={percent + '%，' + distanceLabel}
+          aria-valuetext={percent + '%，' + progressText}
           type="range"
           min={0}
           max={1000}
           step={1}
-          value={Math.round((distance / route.length) * 1000)}
-          onChange={(event) =>
-            seek((Number(event.target.value) / 1000) * route.length)
-          }
+          value={Math.round(progress * 1000)}
+          onChange={(event) => seek(Number(event.target.value) / 1000)}
           className="mt-2 w-full accent-lime-300"
         />
       </div>
@@ -300,21 +341,53 @@ export default function PlaybackPanel({
     candidates[0];
   const activeTrip =
     active?.run_id === selectedTrip?.activity.run_id ? selectedTrip : undefined;
-  const route = useMemo(() => {
-    if (activeTrip) {
-      const points = activeTrip.segments.flatMap((segment) => [
-        ...segment,
-        [NaN, NaN] as [number, number],
-      ]);
-      return buildPlaybackRoute(points.slice(0, -1));
+  const [timing, setTiming] = useState<{
+    id: number;
+    times: number[] | null;
+  }>();
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    void loadPlaybackTiming(active, controller.signal).then((times) => {
+      if (!controller.signal.aborted) setTiming({ id: active.run_id, times });
+    });
+    return () => controller.abort();
+  }, [active]);
+  const { route, pointIndexes } = useMemo(() => {
+    if (!active) return { route: null, pointIndexes: null };
+    const points = pathForRun(active);
+    if (!activeTrip)
+      return { route: buildPlaybackRoute(points), pointIndexes: null };
+
+    // Use original samples between the validated clip endpoints so stops survive thinning.
+    const pointIndexes: (number | null)[] = [];
+    for (const indexes of activeTrip.segmentIndexes) {
+      if (pointIndexes.length) pointIndexes.push(null);
+      for (let i = indexes[0]; i <= indexes[indexes.length - 1]; i++)
+        pointIndexes.push(i);
     }
-    return active ? buildPlaybackRoute(pathForRun(active)) : null;
+    const clip = pointIndexes.map((index) =>
+      index === null ? ([NaN, NaN] as [number, number]) : points[index]
+    );
+    return { route: buildPlaybackRoute(clip), pointIndexes };
   }, [active, activeTrip]);
+  const timeline = useMemo(() => {
+    if (!route || !timing?.times || timing.id !== active?.run_id) return null;
+    const times = timing.times;
+    const selectedTimes =
+      pointIndexes?.map((index) => (index === null ? null : times[index])) ??
+      times;
+    return buildPlaybackTimeline(route, selectedTimes);
+  }, [active, pointIndexes, route, timing]);
 
   return (
     <section className="space-y-4 text-neutral-100" aria-label="动态路线回放">
       <p className="text-sm text-neutral-400">
-        按轨迹距离匀速播放，记录没有逐点时间，无法还原当时的停留或速度变化。
+        {timeline
+          ? '按记录时间播放会保留 GPX 中的快慢和停留比例。1× 时全程压缩到 18 秒，可再调节倍率。'
+          : active && timing?.id !== active.run_id
+            ? '正在查找原始 GPX 的逐点时间…'
+            : '这条轨迹没有可匹配的逐点时间，可按距离匀速回放并调节倍率。'}
       </p>
       {activeTrip && (
         <p className="text-sm text-lime-200">
@@ -378,7 +451,9 @@ export default function PlaybackPanel({
           在地图中查看原活动
         </Link>
       )}
-      {route && active && <RoutePlayer key={active.run_id} route={route} />}
+      {route && active && (
+        <RoutePlayer key={active.run_id} route={route} timeline={timeline} />
+      )}
       {!route && (
         <p className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-400">
           这条活动没有足够的连续 GPS 点可供回放。可以选择其他活动。

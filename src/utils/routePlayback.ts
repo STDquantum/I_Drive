@@ -23,6 +23,7 @@ export interface PlaybackRoute {
   legs: PlaybackLeg[];
   length: number;
   gapCount: number;
+  distanceAtPoint: number[];
 }
 
 const wrappedLongitude = (degrees: number) =>
@@ -84,9 +85,12 @@ export const buildPlaybackRoute = (
   }
 
   const rawLegs: { points: Coordinate[]; distances: number[] }[] = [];
+  const distanceAtPoint = [0];
+  let playedLength = 0;
   let previousLeg: { points: Coordinate[]; distances: number[] } | undefined;
   let lastEnd: Coordinate | undefined;
   steps.forEach((step, index) => {
+    distanceAtPoint[index + 1] = playedLength;
     const start = route[index];
     const end = route[index + 1];
     if (step > maximumStep || jumps.has(index)) {
@@ -102,6 +106,8 @@ export const buildPlaybackRoute = (
     }
     // Small movements skipped between retained edges do not need duplicate vertices.
     const incremental = lastEnd ? distanceBetween(lastEnd, end) : step;
+    playedLength += incremental;
+    distanceAtPoint[index + 1] = playedLength;
     previousLeg.points.push(end);
     previousLeg.distances.push(
       previousLeg.distances[previousLeg.distances.length - 1] + incremental
@@ -162,7 +168,46 @@ export const buildPlaybackRoute = (
     legs,
     length: routeLength,
     gapCount: legs.length - 1,
+    distanceAtPoint,
   };
+};
+
+export const buildPlaybackTimeline = (
+  route: PlaybackRoute,
+  times: (number | null)[]
+) => {
+  if (times.length !== route.distanceAtPoint.length) return null;
+  const start = times.find((time) => time !== null);
+  if (start === undefined || start === null) return null;
+  const samples = times.flatMap((time, index) =>
+    time === null
+      ? []
+      : [{ time: time - start, distance: route.distanceAtPoint[index] }]
+  );
+  const duration = samples.at(-1)?.time ?? 0;
+  return duration > 0 ? { samples, duration } : null;
+};
+
+export const playbackDistanceAtTime = (
+  timeline: NonNullable<ReturnType<typeof buildPlaybackTimeline>>,
+  time: number
+) => {
+  const { samples, duration } = timeline;
+  if (time <= 0) return samples[0].distance;
+  if (time >= duration) return samples[samples.length - 1].distance;
+  let low = 0;
+  let high = samples.length - 1;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (samples[middle].time <= time) low = middle;
+    else high = middle;
+  }
+  const from = samples[low];
+  const to = samples[high];
+  return (
+    from.distance +
+    (to.distance - from.distance) * ((time - from.time) / (to.time - from.time))
+  );
 };
 
 export const playbackFrame = (route: PlaybackRoute, distance: number) => {

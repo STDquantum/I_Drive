@@ -39,6 +39,7 @@ export type CampusTrip = {
   year: string;
   distance: number;
   segments: Coordinate[][];
+  segmentIndexes: number[][];
   transects: number[] | null;
 };
 
@@ -116,9 +117,14 @@ const validPoint = ([longitude, latitude]: Coordinate) =>
 
 const cleanPath = (points: Coordinate[]) => {
   const cleaned: Coordinate[] = [];
-  points.forEach((point, index) => {
+  const indexes: number[] = [];
+  const validIndexes = points.flatMap((point, index) =>
+    validPoint(point) ? [index] : []
+  );
+  validIndexes.forEach((index, offset) => {
+    const point = points[index];
     const previous = cleaned[cleaned.length - 1];
-    const next = points[index + 1];
+    const next = points[validIndexes[offset + 1]];
     if (previous && next) {
       const leg = campusDistance(point, previous);
       if (leg < MIN_POINT_SPACING) return;
@@ -132,25 +138,30 @@ const cleanPath = (points: Coordinate[]) => {
         return;
     }
     cleaned.push(point);
+    indexes.push(index);
   });
-  return cleaned;
+  return { points: cleaned, indexes };
 };
 
-const splitAtGaps = (points: Coordinate[]) => {
-  const segments = [[points[0]]];
+const splitAtGaps = (points: Coordinate[], indexes: number[]) => {
+  const lines = [{ points: [points[0]], indexes: [indexes[0]] }];
   let distance = 0;
   let largestGap = 0;
   for (let i = 1; i < points.length; i++) {
     const leg = campusDistance(points[i - 1], points[i]);
     distance += leg;
     largestGap = Math.max(largestGap, leg);
-    if (leg > MAX_DETAIL_GAP) segments.push([]);
-    segments[segments.length - 1].push(points[i]);
+    if (leg > MAX_DETAIL_GAP) lines.push({ points: [], indexes: [] });
+    const current = lines[lines.length - 1];
+    current.points.push(points[i]);
+    current.indexes.push(indexes[i]);
   }
+  const visible = lines.filter((line) => line.points.length > 1);
   return {
     distance,
     largestGap,
-    segments: segments.filter((segment) => segment.length > 1),
+    segments: visible.map((line) => line.points),
+    segmentIndexes: visible.map((line) => line.indexes),
   };
 };
 
@@ -190,7 +201,7 @@ export const campusAt = (point: Coordinate, scope: CampusScope) => {
 // From the last observed sample in one campus area to the first in the next.
 // Returning to the same area before reaching the other only updates departure.
 export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
-  const points = cleanPath(path.filter(validPoint));
+  const { points, indexes } = cleanPath(path);
   const parts: { from: number; to: number; direction: CampusDirection }[] = [];
   let lastCampus: ReturnType<typeof campusAt>;
   let lastInside = 0;
@@ -208,8 +219,9 @@ export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
     lastInside = index;
   });
   return parts.flatMap(({ from, to, direction }) => {
-    const { distance, largestGap, segments } = splitAtGaps(
-      points.slice(from, to + 1)
+    const { distance, largestGap, segments, segmentIndexes } = splitAtGaps(
+      points.slice(from, to + 1),
+      indexes.slice(from, to + 1)
     );
     if (distance > MAX_TRIP_DISTANCE || largestGap > MAX_CANDIDATE_GAP)
       return [];
@@ -223,6 +235,7 @@ export const sliceCampusTrack = (path: Coordinate[], scope: CampusScope) => {
         direction,
         distance,
         segments,
+        segmentIndexes,
         transects: transects.every(
           (longitude): longitude is number => longitude !== null
         )

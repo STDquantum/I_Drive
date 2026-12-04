@@ -93,6 +93,13 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Generate GPX playback timing
+        run: pnpm data:playback
         
       - name: Build
         run: PATH_PREFIX=/${{ github.event.repository.name }} pnpm build

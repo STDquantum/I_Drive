@@ -8,6 +8,7 @@ yarn-error.log
 # Build directory
 /build
 /dist
+/public/playback-timing/
 .DS_Store
 .sass-cache/
 _posts/
