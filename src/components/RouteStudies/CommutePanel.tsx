@@ -28,6 +28,14 @@ const ACCENTS = [
   '#67e8d5',
   '#fde68a',
   '#a5b4fc',
+  '#fb7185',
+  '#38bdf8',
+  '#fb923c',
+  '#c084fc',
+  '#ebeef5',
+  '#4ade80',
+  '#facc15',
+  '#e879f9',
 ];
 const MAX_CORRIDORS = ACCENTS.length;
 const TRIPS_PER_PAGE = 10;

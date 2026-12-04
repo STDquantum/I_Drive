@@ -59,16 +59,18 @@ RouteOutline.displayName = 'RouteOutline';
 const RoutePlayer = ({
   route,
   timeline,
+  timingPending,
 }: {
   route: PlaybackRoute;
   timeline: ReturnType<typeof buildPlaybackTimeline>;
+  timingPending: boolean;
 }) => {
   const [progress, setProgress] = useState(0);
   const currentProgress = useRef(0);
   const animation = useRef(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [mode, setMode] = useState('distance');
+  const [mode, setMode] = useState('time');
   const progressLabel = useId();
   const mapTitle = useId();
 
@@ -100,6 +102,7 @@ const RoutePlayer = ({
   }, [isPlaying, speed]);
 
   const timed = mode === 'time' ? timeline : null;
+  const waitingForTiming = mode === 'time' && timingPending;
   const elapsed = timed ? timed.duration * progress : 0;
   const distance =
     timed && progress < 1
@@ -205,7 +208,8 @@ const RoutePlayer = ({
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className={controlClass}
+          className={controlClass + ' disabled:opacity-50'}
+          disabled={waitingForTiming}
           onClick={() => {
             if (!isPlaying && currentProgress.current >= 1) seek(0);
             setIsPlaying(!isPlaying);
@@ -268,6 +272,7 @@ const RoutePlayer = ({
           id={progressLabel + '-range'}
           aria-valuetext={percent + '%，' + progressText}
           type="range"
+          disabled={waitingForTiming}
           min={0}
           max={1000}
           step={1}
@@ -386,13 +391,14 @@ export default function PlaybackPanel({
       times;
     return buildPlaybackTimeline(route, selectedTimes);
   }, [active, pointIndexes, route, timing]);
+  const timingPending = !!active && timing?.id !== active.run_id;
 
   return (
     <section className="space-y-4 text-neutral-100" aria-label="动态路线回放">
       <p className="text-sm text-neutral-400">
         {timeline
           ? '按记录时间播放会保留 GPX 中的快慢和停留比例。1× 时全程压缩到 18 秒，可再调节倍率。'
-          : active && timing?.id !== active.run_id
+          : timingPending
             ? '正在查找原始 GPX 的逐点时间…'
             : '这条轨迹没有可匹配的逐点时间，可按距离匀速回放并调节倍率。'}
       </p>
@@ -459,7 +465,12 @@ export default function PlaybackPanel({
         </Link>
       )}
       {route && active && (
-        <RoutePlayer key={active.run_id} route={route} timeline={timeline} />
+        <RoutePlayer
+          key={active.run_id}
+          route={route}
+          timeline={timeline}
+          timingPending={timingPending}
+        />
       )}
       {!route && (
         <p className="rounded-lg border border-neutral-800 p-4 text-sm text-neutral-400">
