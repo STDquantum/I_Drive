@@ -23,11 +23,6 @@ on:
         type: string
         default: track_data
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
-
 # Allow one concurrent deployment
 concurrency:
   group: 'pages'
@@ -39,13 +34,10 @@ env:
 
 # A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  # This workflow contains a single job called "build"
-  build_and_deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    # The type of runner that the job will run on
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # Update the checked-in i_drive snapshot.
 
     # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
@@ -115,16 +107,27 @@ jobs:
         run: rm -rf ./i_drive/* && cp -r dist/* ./i_drive/
   
   
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-
-
       - name: Commit to repository
-        if: always()
         run: |
           git config --local user.email "${{ env.GITHUB_EMAIL }}"
           git config --local user.name "${{ env.GITHUB_NAME }}"
           git add i_drive/
-          git commit -m "更新 public 文件夹" || echo "nothing to commit"
-          git push || echo "nothing to push"
+          if ! git diff --cached --quiet; then
+            git commit -m "更新 public 文件夹"
+            git push
+          fi
+
+  # Deploy in a separate job so the uploaded artifact has time to appear.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

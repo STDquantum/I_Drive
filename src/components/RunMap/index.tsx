@@ -1,13 +1,12 @@
-import maplibregl from 'maplibre-gl';
-import React, { useRef, useCallback, useState, useEffect } from 'react';
+import type { Map as MapLibreMap } from 'maplibre-gl';
+import React, { useRef, useCallback, useState, useEffect, useMemo } from 'react';
 import Map, {
   Layer,
   Source,
   FullscreenControl,
   NavigationControl,
   MapRef,
-} from 'react-map-gl';
-import { MapInstance } from 'react-map-gl/src/types/lib';
+} from 'react-map-gl/maplibre';
 import useActivities from '@/hooks/useActivities';
 import {
   MAP_LAYER_LIST,
@@ -55,8 +54,9 @@ const RunMap = ({
   const mapRef = useRef<MapRef>();
   const [lights, setLights] = useState(PRIVACY_MODE ? false : LIGHTS_ON);
   const keepWhenLightsOff = ['runs2'];
-  function switchLayerVisibility(map: MapInstance, lights: boolean) {
+  function switchLayerVisibility(map: MapLibreMap, lights: boolean) {
     const styleJson = map.getStyle();
+    if (!styleJson) return;
     styleJson.layers.forEach((it: { id: string }) => {
       if (!keepWhenLightsOff.includes(it.id)) {
         if (lights) map.setLayoutProperty(it.id, 'visibility', 'visible');
@@ -74,7 +74,7 @@ const RunMap = ({
         map.on('style.load', () => {
           if (!ROAD_LABEL_DISPLAY) {
             MAP_LAYER_LIST.forEach((layerId) => {
-              map.removeLayer(layerId);
+              if (map.getLayer(layerId)) map.removeLayer(layerId);
             });
           }
           mapRef.current = ref;
@@ -88,23 +88,16 @@ const RunMap = ({
     },
     [mapRef, lights]
   );
-  const filterProvinces = provinces.slice();
-  const filterCountries = countries.slice();
-  // for geojson format
-  filterProvinces.unshift('in', 'name');
-  filterCountries.unshift('in', 'name');
+  const filterProvinces: ['in', string, ...string[]] = ['in', 'name', ...provinces];
+  const filterCountries: ['in', string, ...string[]] = ['in', 'name', ...countries];
 
-  const initGeoDataLength = geoData.features.length;
   const isBigMap = (viewState.zoom ?? 0) <= ZOOM_BIGMAP_LEVEL;
-  if (isBigMap && IS_CHINESE) {
-    // Show boundary and line together, combine geoData(only when not combine yet)
-    if (geoData.features.length === initGeoDataLength) {
-      geoData = {
-        type: 'FeatureCollection',
-        features: geoData.features.concat(geoJsonForMap().features),
-      };
-    }
-  }
+  const mapGeoData = useMemo<FeatureCollection<RPGeometry>>(
+    () => isBigMap && IS_CHINESE
+      ? { type: 'FeatureCollection', features: geoData.features.concat(geoJsonForMap().features) }
+      : geoData,
+    [geoData, isBigMap]
+  );
 
   const isSingleRun =
     geoData.features.length === 1 &&
@@ -155,10 +148,9 @@ const RunMap = ({
       style={style}
       mapStyle="https://tiles.stadiamaps.com/styles/alidade_smooth_dark.json"
       ref={mapRefCallback}
-      mapLib={maplibregl}
     >
       <RunMapButtons changeYear={changeYear} thisYear={thisYear} />
-      <Source id="data" type="geojson" data={geoData}>
+      <Source id="data" type="geojson" data={mapGeoData}>
         <Layer
           id="province"
           type="fill"

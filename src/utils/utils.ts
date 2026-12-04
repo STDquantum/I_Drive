@@ -5,7 +5,7 @@ import { chinaGeojson, RPGeometry } from '@/static/run_countries';
 import worldGeoJson from '@surbowl/world-geo-json-zh/world.zh.json';
 import { chinaCities } from '@/static/city';
 import { MAIN_COLOR, MUNICIPALITY_CITIES_ARR, NEED_FIX_MAP, RUN_TITLES, ACTIVITY_TYPES, RICH_TITLE, CYCLING_COLOR, HIKING_COLOR, WALKING_COLOR, SWIMMING_COLOR, RUN_COLOR, RUN_TRAIL_COLOR } from './const';
-import { FeatureCollection, LineString } from 'geojson';
+import { Feature, FeatureCollection, LineString } from 'geojson';
 
 export type Coordinate = [number, number];
 
@@ -74,11 +74,7 @@ const formatRunTime = (moving_time: string): string => {
 
 // for scroll to the map
 const scrollToMap = () => {
-  const el = document.querySelector('.fl.w-100.w-70-l');
-  const rect = el?.getBoundingClientRect();
-  if (rect) {
-    window.scroll(rect.left + window.scrollX, rect.top + window.scrollY);
-  }
+  document.getElementById('route-map')?.scrollIntoView({ block: 'start' });
 };
 
 const extractCities = (str: string): string[] => {
@@ -233,27 +229,38 @@ const colorForRun = (run: Activity): string => {
   }
 }
 
-const geoJsonForRuns = (runs: Activity[]): FeatureCollection<LineString> => ({
-  type: 'FeatureCollection',
-  features: runs.map((run) => {
+const routeFeatures = new WeakMap<Activity, Feature<LineString> | null>();
+
+const geoJsonForRuns = (runs: Activity[]): FeatureCollection<LineString> => {
+  const features: Feature<LineString>[] = [];
+  for (const run of runs) {
+    const cached = routeFeatures.get(run);
+    if (cached !== undefined) {
+      if (cached) features.push(cached);
+      continue;
+    }
     const points = pathForRun(run);
-    const color = colorForRun(run);
-    return {
+    if (points.length < 2) {
+      routeFeatures.set(run, null);
+      continue;
+    }
+    const feature: Feature<LineString> = {
       type: 'Feature',
-      properties: {
-        color: color,
-      },
+      properties: { color: colorForRun(run) },
       geometry: {
         type: 'LineString',
         coordinates: points,
       },
     };
-  }),
-});
+    routeFeatures.set(run, feature);
+    features.push(feature);
+  }
+  return { type: 'FeatureCollection', features };
+};
 
 const geoJsonForMap = (): FeatureCollection<RPGeometry> => ({
   type: 'FeatureCollection',
-  features: worldGeoJson.features.concat(chinaGeojson.features),
+  features: [...(worldGeoJson as FeatureCollection<RPGeometry>).features, ...chinaGeojson.features],
 });
 
 const getActivitySport = (act: Activity): string => {
@@ -294,7 +301,7 @@ const titleForRun = (run: Activity): string => {
       return run.name;
     }
     // 2. try to use location+type if the location is available, eg. 'Shanghai Run'
-    const { city, province } = locationForRun(run);
+    const { city } = locationForRun(run);
     const activity_sport = getActivitySport(run);
     if (city && city.length > 0 && activity_sport.length > 0) {
       return `${city} ${activity_sport}`;

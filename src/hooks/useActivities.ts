@@ -1,13 +1,12 @@
 import { locationForRun, titleForRun } from '@/utils/utils';
 import activities from '@/static/activities.json';
 
-const useActivities = () => {
+const collectActivityStats = () => {
   const cities: Record<string, number> = {};
   const runPeriod: Record<string, number> = {};
   const provinces: Set<string> = new Set();
   const countries: Set<string> = new Set();
-  let years: Set<string> = new Set();
-  let thisYear = '';
+  const years = new Set<string>();
 
   activities.forEach((run) => {
     const location = locationForRun(run);
@@ -30,8 +29,7 @@ const useActivities = () => {
     years.add(year);
   });
 
-  let yearsArray = [...years].sort().reverse();
-  if (years) [thisYear] = yearsArray; // set current year as first one of years array
+  const yearsArray = [...years].sort().reverse();
 
   return {
     activities,
@@ -40,8 +38,12 @@ const useActivities = () => {
     provinces: [...provinces],
     cities,
     runPeriod,
-    thisYear,
+    thisYear: yearsArray[0] ?? '',
   };
 };
+
+// Activities come from a static build artifact and are shared by all views.
+let activityStats: ReturnType<typeof collectActivityStats> | undefined;
+const useActivities = () => (activityStats ??= collectActivityStats());
 
 export default useActivities;

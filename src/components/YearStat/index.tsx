@@ -52,7 +52,6 @@ const YearStat = ({
     }
   });
   sumDistance = parseFloat((sumDistance / 1000.0).toFixed(1));
-  sumElevationGain = (sumElevationGain).toFixed(0);
   const avgSpeed = formatSpeed(totalMetersAvail / totalSecondsAvail);
   const hasHeartRate = !(heartRate === 0);
   const avgHeartRate = (heartRate / (runs.length - heartRateNullCount)).toFixed(
@@ -68,7 +67,7 @@ const YearStat = ({
         <Stat value={year} description=" Journey" />
         <Stat value={runs.length} description=" Runs" />
         <Stat value={sumDistance} description=" KM" />
-        {SHOW_ELEVATION_GAIN && <Stat value={sumElevationGain} description=" Elevation Gain" />}
+        {SHOW_ELEVATION_GAIN && <Stat value={sumElevationGain.toFixed(0)} description=" Elevation Gain" />}
         <Stat value={`${avgSpeed} kph`} description=" Avg Speed" />
         <Stat value={`${streak} day`} description=" Streak" />
         {SHOW_BPM && hasHeartRate && (
