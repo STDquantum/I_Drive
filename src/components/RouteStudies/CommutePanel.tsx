@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import CampusStreetPanel from './CampusStreetPanel';
 import {
   CAMPUSES,
   findCampusTrips,
@@ -95,9 +96,9 @@ const CommuteMap = ({
           stroke="#242d32"
         />
       ))}
-      {traces.map(({ segments, activity }, index) => (
+      {traces.map(({ segments, id }, index) => (
         <path
-          key={activity.run_id}
+          key={id}
           d={segments.map((segment) => pathData(segment, project)).join(' ')}
           stroke={ACCENTS[index]}
           strokeWidth={index === selected ? 4 : 2.5}
@@ -150,12 +151,12 @@ const CommutePanel = ({
   onPlay,
 }: {
   activities: Activity[];
-  onPlay: (_activity: Activity) => void;
+  onPlay: (_trip: CampusTrip, _radius: number) => void;
 }) => {
   const [year, setYear] = useState('all');
   const [direction, setDirection] = useState<'all' | CampusDirection>('all');
   const [radius, setRadius] = useState(1000);
-  const [selectedTrip, setSelectedTrip] = useState<number | null>(null);
+  const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
   const trips = useMemo(
     () => findCampusTrips(activities, radius),
@@ -190,12 +191,14 @@ const CommutePanel = ({
   ).length;
   const topCorridors = corridors.slice(0, MAX_CORRIDORS);
   const activeIndex = topCorridors.findIndex(
-    ({ representative }) => representative.activity.run_id === selectedTrip
+    ({ representative }) => representative.id === selectedTrip
   );
   const selectedCorridor =
     activeIndex >= 0 ? topCorridors[activeIndex] : undefined;
   const shownTrips = selectedCorridor?.trips ?? filtered;
   const sparseCount = filtered.filter((trip) => trip.transects === null).length;
+  const activityCount = new Set(filtered.map((trip) => trip.activity.run_id))
+    .size;
   const yearlyCounts = new Map<string, number>();
   byDirection.forEach(({ year: tripYear }) =>
     yearlyCounts.set(tripYear, (yearlyCounts.get(tripYear) ?? 0) + 1)
@@ -217,7 +220,7 @@ const CommutePanel = ({
             玉泉 ↔ 紫金港
           </h2>
           <p className="mt-2 text-sm text-slate-400">
-            按两端 GPS 位置筛选历史记录，看看不同年份走过哪些走廊。
+            在整条轨迹中寻找两校区之间的通行片段。一条活动里的往返会分开统计。
           </p>
         </div>
         <div className="flex flex-wrap gap-2 sm:gap-3">
@@ -258,7 +261,7 @@ const CommutePanel = ({
             </select>
           </label>
           <label className="grid gap-1 text-xs text-slate-400">
-            校区端点半径
+            校区范围半径
             <select
               value={radius}
               onChange={(event) => {
@@ -288,7 +291,9 @@ const CommutePanel = ({
               <strong className="block text-2xl tabular-nums">
                 {filtered.length}
               </strong>
-              <span className="text-xs text-slate-400">候选记录</span>
+              <span className="text-xs text-slate-400">
+                通勤片段 · {activityCount} 条活动
+              </span>
             </div>
             <div>
               <strong className="block text-2xl tabular-nums">
@@ -308,21 +313,19 @@ const CommutePanel = ({
           </h3>
           {topCorridors.length === 0 ? (
             <p className="mt-3 text-sm text-slate-400">
-              当前筛选范围内没有足够密集的走廊记录。可以放宽端点半径或切换年份。
+              当前范围内没有足够密集的走廊记录。可以放宽校区半径或切换年份。
             </p>
           ) : (
             <ul className="mt-2 space-y-1.5">
               {topCorridors.map(
                 ({ representative, trips: groupTrips }, index) => (
-                  <li key={representative.activity.run_id}>
+                  <li key={representative.id}>
                     <button
                       type="button"
                       aria-pressed={activeIndex === index}
                       onClick={() => {
                         setSelectedTrip(
-                          activeIndex === index
-                            ? null
-                            : representative.activity.run_id
+                          activeIndex === index ? null : representative.id
                         );
                         setVisibleCount(TRIPS_PER_PAGE);
                       }}
@@ -356,7 +359,7 @@ const CommutePanel = ({
         <div className="overflow-x-auto rounded-xl border border-slate-700">
           <table className="w-full min-w-[445px] text-left text-sm">
             <caption className="px-4 py-3 text-left font-semibold">
-              {selectedCorridor ? '走廊 ' + (activeIndex + 1) : '候选通勤记录'}
+              {selectedCorridor ? '走廊 ' + (activeIndex + 1) : '通勤片段记录'}
             </caption>
             <thead className="border-y border-slate-700 bg-slate-900/60 text-xs text-slate-300">
               <tr>
@@ -375,48 +378,40 @@ const CommutePanel = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
-              {shownTrips
-                .slice(0, visibleCount)
-                .map(
-                  ({
-                    activity,
-                    direction: tripDirection,
-                    distance,
-                    transects,
-                  }) => (
-                    <tr key={activity.run_id}>
-                      <td className="px-4 py-2.5 tabular-nums">
-                        {activity.start_date_local.slice(0, 10)}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        {DIRECTIONS[tripDirection]}
-                      </td>
-                      <td className="px-4 py-2.5 tabular-nums">
-                        {formatKm(distance)} 公里
-                        {!transects && (
-                          <span className="ml-1 text-xs text-slate-400">
-                            采样较疏
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <button
-                          type="button"
-                          className="mr-3 text-lime-200 underline underline-offset-2"
-                          onClick={() => onPlay(activity)}
-                        >
-                          回放
-                        </button>
-                        <Link
-                          to={'/?activity=' + activity.run_id}
-                          className="text-sky-200 underline underline-offset-2"
-                        >
-                          原图
-                        </Link>
-                      </td>
-                    </tr>
-                  )
-                )}
+              {shownTrips.slice(0, visibleCount).map((trip) => (
+                <tr key={trip.id}>
+                  <td className="px-4 py-2.5 tabular-nums">
+                    {trip.activity.start_date_local.slice(0, 10)}
+                    <span className="ml-2 text-xs text-slate-400">
+                      第 {trip.part} 段
+                    </span>
+                  </td>
+                  <td className="px-4 py-2.5">{DIRECTIONS[trip.direction]}</td>
+                  <td className="px-4 py-2.5 tabular-nums">
+                    {formatKm(trip.distance)} 公里
+                    {!trip.transects && (
+                      <span className="ml-1 text-xs text-slate-400">
+                        采样较疏
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <button
+                      type="button"
+                      className="mr-3 text-lime-200 underline underline-offset-2"
+                      onClick={() => onPlay(trip, radius)}
+                    >
+                      回放
+                    </button>
+                    <Link
+                      to={'/?activity=' + trip.activity.run_id}
+                      className="text-sky-200 underline underline-offset-2"
+                    >
+                      原图
+                    </Link>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
           {shownTrips.length > visibleCount && (
@@ -430,6 +425,10 @@ const CommutePanel = ({
           )}
         </div>
       )}
+      <CampusStreetPanel
+        trips={filtered}
+        onPlay={(trip) => onPlay(trip, radius)}
+      />
     </section>
   );
 };

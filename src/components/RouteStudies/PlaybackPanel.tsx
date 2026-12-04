@@ -7,6 +7,7 @@ import {
   type PlaybackRoute,
 } from '@/utils/routePlayback';
 import { pathForRun, type Activity } from '@/utils/utils';
+import type { CampusTrip } from '@/utils/campusCommute';
 
 const ALL_YEARS = 'all';
 const DEFAULT_ACTIVITY_LIMIT = 50;
@@ -239,9 +240,11 @@ const RoutePlayer = ({ route }: { route: PlaybackRoute }) => {
 export default function PlaybackPanel({
   activities,
   selectedActivity,
+  selectedTrip,
 }: {
   activities: Activity[];
   selectedActivity?: Activity;
+  selectedTrip?: CampusTrip;
 }) {
   const sourceId = selectedActivity?.run_id;
   const [yearOverride, setYearOverride] = useState<{
@@ -300,16 +303,30 @@ export default function PlaybackPanel({
     options.find((activity) => activity.run_id === overriddenId) ??
     selectedActivity ??
     candidates[0];
-  const route = useMemo(
-    () => (active ? buildPlaybackRoute(pathForRun(active)) : null),
-    [active]
-  );
+  const activeTrip =
+    active?.run_id === selectedTrip?.activity.run_id ? selectedTrip : undefined;
+  const route = useMemo(() => {
+    if (activeTrip) {
+      const points = activeTrip.segments.flatMap((segment) => [
+        ...segment,
+        [NaN, NaN] as [number, number],
+      ]);
+      return buildPlaybackRoute(points.slice(0, -1));
+    }
+    return active ? buildPlaybackRoute(pathForRun(active)) : null;
+  }, [active, activeTrip]);
 
   return (
     <section className="space-y-4 text-neutral-100" aria-label="动态路线回放">
       <p className="text-sm text-neutral-400">
         按轨迹距离匀速播放，记录没有逐点时间，无法还原当时的停留或速度变化。
       </p>
+      {activeTrip && (
+        <p className="text-sm text-lime-200">
+          第 {activeTrip.part} 段通勤 ·{' '}
+          {activeTrip.direction === 'north' ? '玉泉 → 紫金港' : '紫金港 → 玉泉'}
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-[minmax(7rem,auto)_minmax(0,1fr)]">
         <label className="flex min-w-0 flex-col gap-1 text-sm text-neutral-300">
           年份

@@ -7,6 +7,8 @@ export const CAMPUSES = {
 
 export type CampusDirection = 'north' | 'south';
 export type CampusTrip = {
+  id: string;
+  part: number;
   activity: Activity;
   direction: CampusDirection;
   year: string;
@@ -19,6 +21,7 @@ const LATITUDE_METERS = 111_195;
 const LONGITUDE_METERS = LATITUDE_METERS * Math.cos((30.29 * Math.PI) / 180);
 const SECTION_LATITUDES = [30.278, 30.2875, 30.297];
 const MAX_DETAIL_GAP = 500;
+const MAX_CANDIDATE_GAP = 3500;
 const MAX_TRIP_DISTANCE = 18_000;
 const MIN_POINT_SPACING = 15;
 
@@ -40,7 +43,13 @@ const cleanPath = (points: Coordinate[]) => {
       const leg = campusDistance(point, previous);
       if (leg < MIN_POINT_SPACING) return;
       // Drop a one-point jump that immediately returns to the preceding spot.
-      if (leg > 100 && campusDistance(previous, next) < 35) return;
+      const returnLeg = campusDistance(point, next);
+      if (
+        Math.min(leg, returnLeg) > 100 &&
+        campusDistance(previous, next) <
+          Math.max(35, Math.min(leg, returnLeg) * 0.12)
+      )
+        return;
     }
     cleaned.push(point);
   });
@@ -50,14 +59,17 @@ const cleanPath = (points: Coordinate[]) => {
 const splitAtGaps = (points: Coordinate[]) => {
   const segments = [[points[0]]];
   let distance = 0;
+  let largestGap = 0;
   for (let i = 1; i < points.length; i++) {
     const leg = campusDistance(points[i - 1], points[i]);
     distance += leg;
+    largestGap = Math.max(largestGap, leg);
     if (leg > MAX_DETAIL_GAP) segments.push([]);
     segments[segments.length - 1].push(points[i]);
   }
   return {
     distance,
+    largestGap,
     segments: segments.filter((segment) => segment.length > 1),
   };
 };
@@ -81,18 +93,57 @@ const findCrossing = (
   return null;
 };
 
-const matchDirection = (
-  from: Coordinate,
-  to: Coordinate,
-  radius: number
-): CampusDirection | null => {
-  const closeToA = campusDistance(from, CAMPUSES.yuquan.center);
-  const closeToB = campusDistance(from, CAMPUSES.zijingang.center);
-  const endToA = campusDistance(to, CAMPUSES.yuquan.center);
-  const endToB = campusDistance(to, CAMPUSES.zijingang.center);
-  if (closeToA <= radius && endToB <= radius) return 'north';
-  if (closeToB <= radius && endToA <= radius) return 'south';
-  return null;
+const campusAt = (point: Coordinate, radius: number) => {
+  const south = campusDistance(point, CAMPUSES.yuquan.center);
+  const north = campusDistance(point, CAMPUSES.zijingang.center);
+  if (Math.min(south, north) > radius) return undefined;
+  return south <= north ? 'yuquan' : 'zijingang';
+};
+
+// From the last observed sample in one campus area to the first in the next.
+// Returning to the same area before reaching the other only updates departure.
+export const sliceCampusTrack = (path: Coordinate[], radius: number) => {
+  const points = cleanPath(path.filter(validPoint));
+  const parts: { from: number; to: number; direction: CampusDirection }[] = [];
+  let lastCampus: ReturnType<typeof campusAt>;
+  let lastInside = 0;
+  points.forEach((point, index) => {
+    const campus = campusAt(point, radius);
+    if (!campus) return;
+    if (lastCampus && lastCampus !== campus && index - lastInside > 1) {
+      parts.push({
+        from: lastInside,
+        to: index,
+        direction: lastCampus === 'yuquan' ? 'north' : 'south',
+      });
+    }
+    lastCampus = campus;
+    lastInside = index;
+  });
+  return parts.flatMap(({ from, to, direction }) => {
+    const { distance, largestGap, segments } = splitAtGaps(
+      points.slice(from, to + 1)
+    );
+    if (distance > MAX_TRIP_DISTANCE || largestGap > MAX_CANDIDATE_GAP)
+      return [];
+    const transects = SECTION_LATITUDES.map((latitude) =>
+      findCrossing(segments, latitude, direction)
+    );
+    return [
+      {
+        from,
+        to,
+        direction,
+        distance,
+        segments,
+        transects: transects.every(
+          (longitude): longitude is number => longitude !== null
+        )
+          ? transects
+          : null,
+      },
+    ];
+  });
 };
 
 export const findCampusTrips = (
@@ -101,27 +152,16 @@ export const findCampusTrips = (
 ): CampusTrip[] => {
   const trips: CampusTrip[] = [];
   for (const activity of activities) {
-    const path = pathForRun(activity).filter(validPoint);
-    if (path.length < 2) continue;
-    const direction = matchDirection(path[0], path[path.length - 1], radius);
-    if (!direction) continue;
-    const { distance, segments } = splitAtGaps(cleanPath(path));
-    if (Math.max(distance, activity.distance) > MAX_TRIP_DISTANCE) continue;
-    const transects = SECTION_LATITUDES.map((latitude) =>
-      findCrossing(segments, latitude, direction)
+    const parts = sliceCampusTrack(pathForRun(activity), radius);
+    parts.forEach(({ from, to, ...part }, index) =>
+      trips.push({
+        ...part,
+        id: `${activity.run_id}-${from}-${to}`,
+        part: index + 1,
+        activity,
+        year: activity.start_date_local.slice(0, 4),
+      })
     );
-    trips.push({
-      activity,
-      direction,
-      year: activity.start_date_local.slice(0, 4),
-      distance,
-      segments,
-      transects: transects.every(
-        (longitude): longitude is number => longitude !== null
-      )
-        ? transects
-        : null,
-    });
   }
   return trips.sort((a, b) =>
     b.activity.start_date_local.localeCompare(a.activity.start_date_local)
