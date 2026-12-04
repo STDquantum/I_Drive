@@ -31,28 +31,45 @@ const localStyle = {
 
 const fitOptions = { padding: 44, maxZoom: 16, duration: 0 };
 
+const zoomForFollow = (map: MapRef, bounds: StudyBounds) => {
+  const fitted = map.getMap().cameraForBounds(bounds, fitOptions)?.zoom;
+  return Math.min(map.getMaxZoom(), (fitted ?? 16) + Math.log2(3));
+};
+
 const RouteStudyMap = ({
   bounds,
   label,
   children,
   fallback,
   localLayers,
+  follow,
 }: {
   bounds: StudyBounds;
   label: string;
   children: ReactNode;
   fallback: ReactNode;
   localLayers?: ReactNode;
+  follow?: Coordinate;
 }) => {
   const map = useRef<MapRef>(null);
   const [status, setStatus] = useState<
     'loading' | 'remote' | 'local' | 'unavailable'
   >('loading');
   const ready = status === 'remote' || status === 'local';
+  const following = follow !== undefined;
+  const followZoom = useRef<number>();
 
   useEffect(() => {
-    if (ready) map.current?.fitBounds(bounds, fitOptions);
-  }, [bounds, ready]);
+    const current = map.current;
+    if (!ready || !current) return;
+    if (following) followZoom.current = zoomForFollow(current, bounds);
+    else current.fitBounds(bounds, fitOptions);
+  }, [bounds, following, ready]);
+
+  useEffect(() => {
+    if (ready && follow)
+      map.current?.jumpTo({ center: follow, zoom: followZoom.current });
+  }, [bounds, follow, ready]);
 
   if (status === 'unavailable' || (status === 'local' && !localLayers))
     return fallback;
@@ -69,8 +86,19 @@ const RouteStudyMap = ({
         initialViewState={{ bounds, fitBoundsOptions: fitOptions }}
         style={{ width: '100%', height: 'clamp(320px, 48vh, 490px)' }}
         cooperativeGestures
+        dragPan={!following}
+        scrollZoom={!following}
+        boxZoom={!following}
+        doubleClickZoom={!following}
+        keyboard={!following}
+        touchZoomRotate={!following}
         dragRotate={false}
         touchPitch={false}
+        onResize={() => {
+          if (!follow || !map.current || !ready) return;
+          followZoom.current = zoomForFollow(map.current, bounds);
+          map.current.jumpTo({ center: follow, zoom: followZoom.current });
+        }}
         onLoad={({ target }) => {
           if (target.getLayer('highway_name_other')) {
             target.setPaintProperty(
@@ -94,15 +122,19 @@ const RouteStudyMap = ({
       >
         {status === 'local' && localLayers}
         {children}
-        <NavigationControl position="top-right" showCompass={false} />
+        {!following && (
+          <NavigationControl position="top-right" showCompass={false} />
+        )}
       </Map>
-      <button
-        type="button"
-        onClick={() => map.current?.fitBounds(bounds, fitOptions)}
-        className="absolute left-2 top-2 rounded-md border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
-      >
-        恢复地图视野
-      </button>
+      {!following && (
+        <button
+          type="button"
+          onClick={() => map.current?.fitBounds(bounds, fitOptions)}
+          className="absolute left-2 top-2 rounded-md border border-slate-600 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100"
+        >
+          恢复地图视野
+        </button>
+      )}
       {status === 'local' && (
         <span
           role="status"

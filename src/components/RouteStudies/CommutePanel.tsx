@@ -455,8 +455,7 @@ const CommutePanel = ({
             </ul>
           )}
           <p className="mt-3 text-xs leading-relaxed text-slate-400">
-            仅列出至少重复经过两次的走廊。地图在 GPS
-            缺点之间画直线；采样过疏的片段仍可在列表查看。
+            仅列出至少重复经过两次的走廊。采样过疏的片段仍可在列表查看。
           </p>
         </div>
       </div>

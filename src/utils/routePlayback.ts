@@ -150,6 +150,20 @@ export const playbackDistanceAtTime = (
   );
 };
 
+export const distanceAtPlaybackElapsed = (
+  route: PlaybackRoute,
+  timeline: ReturnType<typeof buildPlaybackTimeline>,
+  elapsed: number,
+  duration: number
+) => {
+  if (elapsed <= 0) return 0;
+  if (elapsed >= duration) return route.length;
+  const fraction = elapsed / duration;
+  return timeline
+    ? playbackDistanceAtTime(timeline, timeline.duration * fraction)
+    : route.length * fraction;
+};
+
 export const playbackFrame = (route: PlaybackRoute, distance: number) => {
   const progress = Math.max(0, Math.min(distance, route.length));
   if (progress <= 0) {
