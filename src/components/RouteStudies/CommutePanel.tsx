@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import CampusStreetPanel from './CampusStreetPanel';
 import {
   CAMPUSES,
+  CAMPUS_RADIUS_OPTIONS,
+  DEFAULT_CAMPUS_RADIUS,
   findCampusTrips,
   groupCampusCorridors,
   type CampusDirection,
@@ -155,7 +157,7 @@ const CommutePanel = ({
 }) => {
   const [year, setYear] = useState('all');
   const [direction, setDirection] = useState<'all' | CampusDirection>('all');
-  const [radius, setRadius] = useState(1000);
+  const [radius, setRadius] = useState(DEFAULT_CAMPUS_RADIUS);
   const [selectedTrip, setSelectedTrip] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(TRIPS_PER_PAGE);
   const trips = useMemo(
@@ -261,7 +263,7 @@ const CommutePanel = ({
             </select>
           </label>
           <label className="grid gap-1 text-xs text-slate-400">
-            校区范围半径
+            每个校区的判定半径
             <select
               value={radius}
               onChange={(event) => {
@@ -270,9 +272,11 @@ const CommutePanel = ({
               }}
               className="rounded-md border border-slate-700 bg-slate-900 px-2 py-2 text-sm text-slate-100"
             >
-              <option value={650}>650 米</option>
-              <option value={1000}>1 公里</option>
-              <option value={1500}>1.5 公里</option>
+              {CAMPUS_RADIUS_OPTIONS.map((meters) => (
+                <option key={meters} value={meters}>
+                  {meters >= 1000 ? `${meters / 1000} 公里` : `${meters} 米`}
+                </option>
+              ))}
             </select>
           </label>
         </div>

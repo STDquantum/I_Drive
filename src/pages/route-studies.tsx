@@ -5,7 +5,12 @@ import CommutePanel from '@/components/RouteStudies/CommutePanel';
 import OverlapPanel from '@/components/RouteStudies/OverlapPanel';
 import PlaybackPanel from '@/components/RouteStudies/PlaybackPanel';
 import useActivities from '@/hooks/useActivities';
-import { findCampusTrips, type CampusTrip } from '@/utils/campusCommute';
+import {
+  CAMPUS_RADIUS_OPTIONS,
+  DEFAULT_CAMPUS_RADIUS,
+  findCampusTrips,
+  type CampusTrip,
+} from '@/utils/campusCommute';
 
 const views = [
   { id: 'overlap', label: '重合路段' },
@@ -21,9 +26,9 @@ const RouteStudies = () => {
   const activityId = params.get('activity');
   const tripId = params.get('trip');
   const requestedRadius = Number(params.get('radius'));
-  const radius = [650, 1000, 1500].includes(requestedRadius)
+  const radius = CAMPUS_RADIUS_OPTIONS.includes(requestedRadius)
     ? requestedRadius
-    : 1000;
+    : DEFAULT_CAMPUS_RADIUS;
   const selectedActivity = useMemo(
     () =>
       activityId

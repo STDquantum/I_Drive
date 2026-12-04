@@ -5,6 +5,11 @@ export const CAMPUSES = {
   zijingang: { label: '紫金港', center: [120.08128, 30.307] as Coordinate },
 };
 
+export const DEFAULT_CAMPUS_RADIUS = 500;
+export const CAMPUS_RADIUS_OPTIONS: readonly number[] = [
+  350, 500, 650, 1000, 1500,
+];
+
 export type CampusDirection = 'north' | 'south';
 export type CampusTrip = {
   id: string;
