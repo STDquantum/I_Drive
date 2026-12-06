@@ -1,6 +1,6 @@
 {
-  "_activities-51b83e0b.js": {
-    "file": "assets/activities-51b83e0b.js"
+  "_activities-5c38ef51.js": {
+    "file": "assets/activities-5c38ef51.js"
   },
   "_vendors-4636f28f.js": {
     "css": [
@@ -18,9 +18,9 @@
   },
   "assets/github.svg": {
     "assets": [
-      "assets/github-37bb931d.svg"
+      "assets/github-7ba29dfc.svg"
     ],
-    "file": "assets/github.svg-2b9ab35d.js",
+    "file": "assets/github.svg-fcbf79c6.js",
     "imports": [
       "_vendors-4636f28f.js"
     ],
@@ -29,9 +29,9 @@
   },
   "assets/grid.svg": {
     "assets": [
-      "assets/grid-d95277fd.svg"
+      "assets/grid-a8d1a040.svg"
     ],
-    "file": "assets/grid.svg-efa0e6ef.js",
+    "file": "assets/grid.svg-7adac1e8.js",
     "imports": [
       "_vendors-4636f28f.js"
     ],
@@ -143,9 +143,9 @@
   },
   "assets/year_2026.svg": {
     "assets": [
-      "assets/year_2026-daa7bf70.svg"
+      "assets/year_2026-4201105e.svg"
     ],
-    "file": "assets/year_2026-c744338d.js",
+    "file": "assets/year_2026-f8b34a51.js",
     "imports": [
       "_vendors-4636f28f.js"
     ],
@@ -175,20 +175,20 @@
       "assets/grid.svg",
       "src/pages/route-studies.tsx"
     ],
-    "file": "assets/index-1f0d49b1.js",
+    "file": "assets/index-51a34c9f.js",
     "imports": [
       "_vendors-4636f28f.js",
-      "_activities-51b83e0b.js"
+      "_activities-5c38ef51.js"
     ],
     "isEntry": true,
     "src": "index.html"
   },
   "src/pages/route-studies.tsx": {
-    "file": "assets/route-studies-f6256a2e.js",
+    "file": "assets/route-studies-44f1eac6.js",
     "imports": [
       "_vendors-4636f28f.js",
       "index.html",
-      "_activities-51b83e0b.js"
+      "_activities-5c38ef51.js"
     ],
     "isDynamicEntry": true,
     "src": "src/pages/route-studies.tsx"
